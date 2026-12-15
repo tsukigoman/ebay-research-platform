@@ -1,22 +1,23 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { refresh } from "next/cache";
-import { db, schema } from "@/lib/db";
+import { backupDatabase, db, schema } from "@/lib/db";
 
 // 個人のローカル運用（ログインなし）前提。クラウド公開・スタッフ追加時（フェーズ5）に認証チェックを追加すること。
 
+/** 数値入力（空欄は既定値、マイナスは 0 に丸める） */
 const num = (fd: FormData, k: string, d = 0) => {
   const v = fd.get(k);
   if (v === null || v === "") return d;
   const n = Number(v);
-  return Number.isFinite(n) ? n : d;
+  return Number.isFinite(n) ? Math.max(0, n) : d;
 };
 const optNum = (fd: FormData, k: string) => {
   const v = fd.get(k);
   if (v === null || v === "") return null;
   const n = Number(v);
-  return Number.isFinite(n) ? n : null;
+  return Number.isFinite(n) ? Math.max(0, n) : null;
 };
 const str = (fd: FormData, k: string) => {
   const v = fd.get(k);
@@ -26,11 +27,14 @@ const bool = (fd: FormData, k: string) => fd.get(k) === "on" || fd.get(k) === "t
 const oneOf = <T extends string>(v: string | null, opts: readonly T[], d: T): T =>
   opts.includes(v as T) ? (v as T) : d;
 
-export async function saveProduct(fd: FormData) {
+/** 入力エラーは throw せず返す（本番ビルドでは throw したメッセージが画面に届かないため） */
+export type ActionResult = { error?: string };
+
+export async function saveProduct(fd: FormData): Promise<ActionResult> {
   const id = optNum(fd, "id");
   const now = new Date().toISOString();
   const title = str(fd, "title");
-  if (!title) throw new Error("商品名を入力してください");
+  if (!title) return { error: "商品名を入力してください" };
 
   const product = {
     title,
@@ -64,6 +68,7 @@ export async function saveProduct(fd: FormData) {
     priceJpy: num(fd, "sourcePriceJpy"),
     domesticShippingJpy: num(fd, "domesticShippingJpy"),
     inStock: bool(fd, "inStock"),
+    taxTreatment: oneOf(str(fd, "taxTreatment"), ["invoice", "none", "kobutsu"] as const, "invoice"),
     fetchedAt: now,
   };
 
@@ -84,10 +89,27 @@ export async function saveProduct(fd: FormData) {
     }
   });
   refresh();
+  return {};
 }
 
 export async function deleteProduct(id: number) {
   db.transaction((tx) => {
+    const offerIds = tx
+      .select({ id: schema.sourceOffers.id })
+      .from(schema.sourceOffers)
+      .where(eq(schema.sourceOffers.productId, id))
+      .all()
+      .map((o) => o.id);
+    const listingIds = tx
+      .select({ id: schema.ebayListings.id })
+      .from(schema.ebayListings)
+      .where(eq(schema.ebayListings.productId, id))
+      .all()
+      .map((l) => l.id);
+    if (offerIds.length) tx.delete(schema.priceHistory).where(inArray(schema.priceHistory.sourceOfferId, offerIds)).run();
+    if (listingIds.length)
+      tx.delete(schema.priceHistory).where(inArray(schema.priceHistory.ebayListingId, listingIds)).run();
+    tx.delete(schema.alerts).where(eq(schema.alerts.productId, id)).run();
     tx.delete(schema.ebayListings).where(eq(schema.ebayListings.productId, id)).run();
     tx.delete(schema.sourceOffers).where(eq(schema.sourceOffers.productId, id)).run();
     tx.delete(schema.products).where(eq(schema.products.id, id)).run();
@@ -103,12 +125,19 @@ export async function setProductStatus(id: number, status: "candidate" | "listed
   refresh();
 }
 
-export async function saveSettings(fd: FormData) {
+export async function saveSettings(fd: FormData): Promise<ActionResult> {
+  const current = db.select().from(schema.settings).where(eq(schema.settings.id, 1)).get()!;
+  const fxRate = num(fd, "fxRate", current.fxRate);
+  const fxBuffer = num(fd, "fxBuffer");
+  if (fxRate <= 0) return { error: "為替レートを入力してください" };
+  if (fxBuffer >= fxRate) return { error: "為替バッファがレートより大きくなっています" };
   db.update(schema.settings)
     .set({
-      fxRate: num(fd, "fxRate", 150),
-      fxBuffer: num(fd, "fxBuffer"),
-      fxUpdatedAt: new Date().toISOString(),
+      fxRate,
+      fxBuffer,
+      fxUpdatedAt: fxRate !== current.fxRate ? new Date().toISOString() : current.fxUpdatedAt,
+      salesTaxRate: num(fd, "salesTaxRate"),
+      nonInvoiceCreditRate: Math.min(100, num(fd, "nonInvoiceCreditRate")),
       adRate: num(fd, "adRate"),
       payoneerRate: num(fd, "payoneerRate"),
       packagingJpy: num(fd, "packagingJpy"),
@@ -125,6 +154,7 @@ export async function saveSettings(fd: FormData) {
     .where(eq(schema.settings.id, 1))
     .run();
   refresh();
+  return {};
 }
 
 export async function saveFeeProfile(fd: FormData) {
@@ -143,7 +173,7 @@ export async function saveFeeProfile(fd: FormData) {
 
 export async function deleteFeeProfile(id: number) {
   const count = db.select().from(schema.feeProfiles).all().length;
-  if (count <= 1) throw new Error("手数料プロファイルは最低1つ必要です");
+  if (count <= 1) return; // 最低1つは残す
   db.delete(schema.feeProfiles).where(eq(schema.feeProfiles.id, id)).run();
   refresh();
 }
@@ -175,10 +205,15 @@ export async function saveShippingService(fd: FormData) {
 
 export async function deleteShippingService(id: number) {
   const count = db.select().from(schema.shippingServices).all().length;
-  if (count <= 1) throw new Error("配送サービスは最低1つ必要です");
+  if (count <= 1) return; // 最低1つは残す
   db.transaction((tx) => {
     tx.delete(schema.shippingRates).where(eq(schema.shippingRates.serviceId, id)).run();
     tx.delete(schema.shippingServices).where(eq(schema.shippingServices.id, id)).run();
   });
   refresh();
+}
+
+/** DB のバックアップを data/backups に作成し、保存先パスを返す */
+export async function createBackup(): Promise<string> {
+  return backupDatabase();
 }

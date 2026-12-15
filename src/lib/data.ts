@@ -2,7 +2,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { db, schema } from "./db";
 import { calculateProfit, isTarget } from "./profit";
-import type { Platform, ProductRow, SettingsBundle } from "./types";
+import { taxCreditRatio, type Platform, type ProductRow, type SettingsBundle, type TaxTreatment } from "./types";
 
 export function getSettingsBundle(): SettingsBundle {
   const s = db.select().from(schema.settings).where(eq(schema.settings.id, 1)).get()!;
@@ -13,6 +13,8 @@ export function getSettingsBundle(): SettingsBundle {
     settings: {
       fxRate: s.fxRate,
       fxBuffer: s.fxBuffer,
+      salesTaxRate: s.salesTaxRate,
+      nonInvoiceCreditRate: s.nonInvoiceCreditRate,
       fxUpdatedAt: s.fxUpdatedAt,
       adRate: s.adRate,
       payoneerRate: s.payoneerRate,
@@ -67,12 +69,14 @@ export function getProductRows(bundle: SettingsBundle): ProductRow[] {
       priceJpy: o?.priceJpy ?? 0,
       domesticShippingJpy: o?.domesticShippingJpy ?? 0,
       inStock: o?.inStock ?? true,
+      taxTreatment: (o?.taxTreatment ?? "invoice") as TaxTreatment,
     };
     const result = calculateProfit(
       {
         priceUsd: ebay.priceUsd,
         shippingChargedUsd: ebay.shippingUsd,
         sourcePriceJpy: source.priceJpy,
+        taxCreditRatio: taxCreditRatio(source.taxTreatment, settings),
         domesticShippingJpy: source.domesticShippingJpy,
         weightG: p.weightG,
         lengthCm: p.lengthCm,
@@ -102,7 +106,7 @@ export function getProductRows(bundle: SettingsBundle): ProductRow[] {
       source,
       result,
       isTarget:
-        !result.shippingOutOfRange &&
+        source.inStock &&
         isTarget(result.profitJpy, result.marginPct, settings.targetMinProfit, settings.targetMinMargin),
     };
   });

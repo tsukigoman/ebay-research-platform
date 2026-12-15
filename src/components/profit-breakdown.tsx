@@ -2,7 +2,7 @@ import type { ProfitResult } from "@/lib/profit";
 import { cn, pctFmt, usd, yen } from "@/lib/utils";
 
 export function ProfitSummary({ r, target }: { r: ProfitResult; target?: boolean }) {
-  const positive = r.profitJpy >= 0;
+  const positive = (r.profitJpy ?? 0) >= 0;
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <Stat
@@ -92,7 +92,7 @@ export function ProfitBreakdown({ r }: { r: ProfitResult }) {
         ))}
         {r.taxRefundJpy > 0 && (
           <li className="grid grid-cols-[1fr_auto] px-4 py-2">
-            <span>消費税還付見込み</span>
+            <span>消費税還付見込み（インボイス区分を反映）</span>
             <span className="text-right font-mono tabular-nums text-positive">+{yen(r.taxRefundJpy)}</span>
           </li>
         )}
@@ -102,7 +102,7 @@ export function ProfitBreakdown({ r }: { r: ProfitResult }) {
         <span
           className={cn(
             "font-mono font-semibold tabular-nums",
-            r.profitJpy >= 0 ? "text-positive" : "text-negative",
+            r.profitJpy === null ? "text-muted-foreground" : r.profitJpy >= 0 ? "text-positive" : "text-negative",
           )}
         >
           {yen(r.profitJpy)}
@@ -110,7 +110,7 @@ export function ProfitBreakdown({ r }: { r: ProfitResult }) {
       </div>
       {r.shippingOutOfRange && (
         <p className="border-t bg-warning/10 px-4 py-2 text-xs text-warning">
-          送料表の範囲外の重量です。国際送料が 0 円で計算されているため、送料表を確認してください。
+          送料表の範囲外の重量のため、純利益を計算できません。送料表に重量の行を追加するか、配送サービスを変えてください。
         </p>
       )}
     </div>

@@ -4,6 +4,8 @@ export const settings = sqliteTable("settings", {
   id: integer("id").primaryKey(),
   fxRate: real("fx_rate").notNull(),
   fxBuffer: real("fx_buffer").notNull(),
+  salesTaxRate: real("sales_tax_rate").notNull().default(8),
+  nonInvoiceCreditRate: real("non_invoice_credit_rate").notNull().default(70),
   fxUpdatedAt: text("fx_updated_at"),
   adRate: real("ad_rate").notNull(),
   payoneerRate: real("payoneer_rate").notNull(),
@@ -84,6 +86,8 @@ export const sourceOffers = sqliteTable("source_offers", {
   priceJpy: real("price_jpy").notNull(),
   domesticShippingJpy: real("domestic_shipping_jpy").notNull().default(0),
   inStock: integer("in_stock", { mode: "boolean" }).notNull().default(true),
+  /** invoice=インボイス登録あり / none=登録なし（経過措置） / kobutsu=古物商特例 */
+  taxTreatment: text("tax_treatment", { enum: ["invoice", "none", "kobutsu"] }).notNull().default("invoice"),
   fetchedAt: text("fetched_at"),
 });
 

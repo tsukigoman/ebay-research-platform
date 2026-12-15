@@ -21,6 +21,8 @@ export type ProfitSettings = {
   fxRate: number;
   /** 為替安全バッファ (円) */
   fxBuffer: number;
+  /** 想定売上税率 (%)。eBay の落札手数料・海外決済手数料は売上税込みの金額にかかる */
+  salesTaxRate: number;
   /** 広告費率 (%) Promoted Listings General */
   adRate: number;
   /** Payoneer 受取・円転手数料率 (%) */
@@ -46,6 +48,11 @@ export type ProfitInput = {
   shippingChargedUsd: number;
   /** 仕入れ価格（税込・円） */
   sourcePriceJpy: number;
+  /**
+   * 仕入税額控除の割合 (0〜1)。インボイスあり・古物商特例 = 1、
+   * インボイスなし = 経過措置の割合（例: 0.7）。未指定は 1
+   */
+  taxCreditRatio?: number;
   /** 国内送料（円） */
   domesticShippingJpy: number;
   /** 実重量 (g) */
@@ -73,15 +80,15 @@ export type ProfitResult = {
   packagingJpy: number;
   dutyJpy: number;
   taxRefundJpy: number;
-  totalCostJpy: number;
-  profitJpy: number;
+  totalCostJpy: number | null;
+  profitJpy: number | null;
   /** 利益率 (%) = 純利益 ÷ 売上 */
-  marginPct: number;
+  marginPct: number | null;
   /** ROI (%) = 純利益 ÷ 仕入れ原価 */
-  roiPct: number;
-  /** 損益分岐の販売価格 (USD, 送料込みでなく商品価格部分) */
+  roiPct: number | null;
+  /** 損益分岐の販売価格 (USD, バイヤー負担送料を除いた商品価格部分) */
   breakEvenPriceUsd: number | null;
-  /** 送料表に該当がない（重量超過など） */
+  /** 送料表に該当がない（重量超過など）。true の場合、利益系の値は null */
   shippingOutOfRange: boolean;
 };
 
@@ -117,8 +124,9 @@ export function calculateProfit(
   const intlShipping = lookupShipping(shippingTiers, chargeable);
 
   const fixedUsd = totalUsd > 10 ? fee.fixedFeeHighUsd : fee.fixedFeeLowUsd;
-  const fvfUsd = totalUsd * pct(fee.fvfRate);
-  const intlUsd = totalUsd * pct(fee.intlFeeRate);
+  const taxedUsd = totalUsd * (1 + pct(s.salesTaxRate));
+  const fvfUsd = taxedUsd * pct(fee.fvfRate);
+  const intlUsd = taxedUsd * pct(fee.intlFeeRate);
   const adUsd = totalUsd * pct(s.adRate);
   const ebayFeesUsd = fvfUsd + intlUsd + adUsd + fixedUsd;
 
@@ -128,11 +136,13 @@ export function calculateProfit(
   const payoneerFeeJpy = payoutJpy * pct(s.payoneerRate);
   const dutyJpy = s.ddpEnabled ? totalUsd * pct(s.dutyRate) * r + s.ddpFeeJpy : 0;
   const costOfGoodsJpy = input.sourcePriceJpy + input.domesticShippingJpy;
-  const taxRefundJpy = s.taxRefundEnabled ? (input.sourcePriceJpy * 10) / 110 : 0;
+  const taxRefundJpy = taxRefund(input, s);
 
-  const totalCostJpy =
-    costOfGoodsJpy + ebayFeesJpy + payoneerFeeJpy + (intlShipping ?? 0) + s.packagingJpy + dutyJpy;
-  const profitJpy = revenueJpy - totalCostJpy + taxRefundJpy;
+  const out = intlShipping === null;
+  const totalCostJpy = out
+    ? null
+    : costOfGoodsJpy + ebayFeesJpy + payoneerFeeJpy + intlShipping + s.packagingJpy + dutyJpy;
+  const profitJpy = totalCostJpy === null ? null : revenueJpy - totalCostJpy + taxRefundJpy;
 
   return {
     appliedFxRate: r,
@@ -151,12 +161,12 @@ export function calculateProfit(
     packagingJpy: s.packagingJpy,
     dutyJpy: round(dutyJpy),
     taxRefundJpy: round(taxRefundJpy),
-    totalCostJpy: round(totalCostJpy),
-    profitJpy: round(profitJpy),
-    marginPct: revenueJpy > 0 ? round((profitJpy / revenueJpy) * 100, 1) : 0,
-    roiPct: costOfGoodsJpy > 0 ? round((profitJpy / costOfGoodsJpy) * 100, 1) : 0,
+    totalCostJpy: totalCostJpy === null ? null : round(totalCostJpy),
+    profitJpy: profitJpy === null ? null : round(profitJpy),
+    marginPct: profitJpy === null ? null : revenueJpy > 0 ? round((profitJpy / revenueJpy) * 100, 1) : 0,
+    roiPct: profitJpy === null ? null : costOfGoodsJpy > 0 ? round((profitJpy / costOfGoodsJpy) * 100, 1) : 0,
     breakEvenPriceUsd: breakEvenPrice(input, fee, s, intlShipping),
-    shippingOutOfRange: intlShipping === null,
+    shippingOutOfRange: out,
   };
 }
 
@@ -172,12 +182,12 @@ function breakEvenPrice(
 ): number | null {
   if (intlShipping === null) return null;
   const r = s.fxRate - s.fxBuffer;
-  const a = pct(fee.fvfRate) + pct(fee.intlFeeRate) + pct(s.adRate);
+  const a = (pct(fee.fvfRate) + pct(fee.intlFeeRate)) * (1 + pct(s.salesTaxRate)) + pct(s.adRate);
   const p = pct(s.payoneerRate);
   const d = s.ddpEnabled ? pct(s.dutyRate) : 0;
   const k = r * ((1 - a) * (1 - p) - d);
   if (r <= 0 || k <= 0) return null;
-  const refund = s.taxRefundEnabled ? (input.sourcePriceJpy * 10) / 110 : 0;
+  const refund = taxRefund(input, s);
   const fixedCosts =
     input.sourcePriceJpy +
     input.domesticShippingJpy +
@@ -191,7 +201,19 @@ function breakEvenPrice(
   return round(Math.max(0, t - input.shippingChargedUsd), 2);
 }
 
-/** 狙い目判定 */
-export function isTarget(profitJpy: number, marginPct: number, minProfit: number, minMargin: number) {
-  return profitJpy >= minProfit && marginPct >= minMargin;
+/** 消費税還付見込み = 仕入れ価格 × 10/110 × 控除割合（本則課税モード時のみ） */
+function taxRefund(input: ProfitInput, s: ProfitSettings): number {
+  if (!s.taxRefundEnabled) return 0;
+  const ratio = Math.min(1, Math.max(0, input.taxCreditRatio ?? 1));
+  return ((input.sourcePriceJpy * 10) / 110) * ratio;
+}
+
+/** 狙い目判定（送料表の範囲外・利益不明は対象外） */
+export function isTarget(
+  profitJpy: number | null,
+  marginPct: number | null,
+  minProfit: number,
+  minMargin: number,
+) {
+  return profitJpy !== null && marginPct !== null && profitJpy >= minProfit && marginPct >= minMargin;
 }

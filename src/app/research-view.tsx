@@ -39,17 +39,15 @@ const columns = helper.columns([
     sortFn: "alphanumeric",
     cell: ({ row }) => <ProductCell r={row.original} />,
   }),
-  helper.accessor((r) => r.result.profitJpy, {
+  helper.accessor((r) => r.result.profitJpy ?? undefined, {
     id: "profit",
     header: "純利益",
     sortDescFirst: true,
+    sortUndefined: "last",
     cell: ({ row }) => {
-      const r = row.original;
-      return (
-        <span className={cn("font-semibold", r.result.profitJpy >= 0 ? "text-positive" : "text-negative")}>
-          {yen(r.result.profitJpy)}
-        </span>
-      );
+      const p = row.original.result.profitJpy;
+      if (p === null) return <span className="text-muted-foreground" title="送料表の範囲外のため計算できません">—</span>;
+      return <span className={cn("font-semibold", p >= 0 ? "text-positive" : "text-negative")}>{yen(p)}</span>;
     },
   }),
   helper.accessor((r) => r.ebay.sold30d ?? undefined, {
@@ -73,10 +71,11 @@ const columns = helper.columns([
     cell: ({ row }) =>
       row.original.source.inStock ? <Badge tone="positive">在庫あり</Badge> : <Badge tone="negative">在庫切れ</Badge>,
   }),
-  helper.accessor((r) => r.result.marginPct, {
+  helper.accessor((r) => r.result.marginPct ?? undefined, {
     id: "margin",
     header: "利益率",
     sortDescFirst: true,
+    sortUndefined: "last",
     cell: ({ getValue }) => pctFmt(getValue()),
   }),
   helper.accessor((r) => r.ebay.competitorCount ?? undefined, {
@@ -88,10 +87,11 @@ const columns = helper.columns([
       return <span className={cn(c !== null && c >= 20 && "text-negative")}>{intFmt(c)}</span>;
     },
   }),
-  helper.accessor((r) => r.result.roiPct, {
+  helper.accessor((r) => r.result.roiPct ?? undefined, {
     id: "roi",
     header: "ROI",
     sortDescFirst: true,
+    sortUndefined: "last",
     cell: ({ getValue }) => pctFmt(getValue()),
   }),
   helper.accessor((r) => r.ebay.priceUsd, {
@@ -126,6 +126,7 @@ function ProductCell({ r }: { r: ProductRow }) {
           {r.status !== "candidate" && <Badge tone={r.status === "listed" ? "warning" : "neutral"}>{STATUS_LABEL[r.status]}</Badge>}
           {r.isTarget && <Badge tone="positive">狙い目</Badge>}
           {r.result.shippingOutOfRange && <Badge tone="warning">送料表外</Badge>}
+          {r.source.taxTreatment === "none" && <Badge>インボイスなし</Badge>}
         </div>
       </div>
     </div>
@@ -191,7 +192,7 @@ export function ResearchView({ bundle, rows }: { bundle: SettingsBundle; rows: P
         (filters.status ? r.status === filters.status : r.status !== "excluded") &&
         (!filters.targetOnly || r.isTarget) &&
         (!filters.inStockOnly || r.source.inStock) &&
-        (minProfit === null || r.result.profitJpy >= minProfit) &&
+        (minProfit === null || (r.result.profitJpy !== null && r.result.profitJpy >= minProfit)) &&
         (minSold === null || (r.ebay.sold30d ?? 0) >= minSold) &&
         (maxComp === null || (r.ebay.competitorCount ?? 0) <= maxComp) &&
         (minSrc === null || r.source.priceJpy >= minSrc) &&
@@ -213,7 +214,10 @@ export function ResearchView({ bundle, rows }: { bundle: SettingsBundle; rows: P
   const selected = rows.find((r) => r.id === selectedId) ?? null;
   const active = rows.filter((r) => r.status !== "excluded");
   const kpi = {
-    avgMargin: active.length ? active.reduce((a, r) => a + r.result.marginPct, 0) / active.length : null,
+    avgMargin: (() => {
+      const m = active.map((r) => r.result.marginPct).filter((v): v is number => v !== null);
+      return m.length ? m.reduce((a, v) => a + v, 0) / m.length : null;
+    })(),
     targets: active.filter((r) => r.isTarget).length,
     listed: rows.filter((r) => r.status === "listed").length,
     fx: bundle.settings.fxRate,
@@ -235,11 +239,11 @@ export function ResearchView({ bundle, rows }: { bundle: SettingsBundle; rows: P
       />
       <div className="flex flex-col gap-5 p-6">
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Kpi label="平均利益率" value={pctFmt(kpi.avgMargin)} sub={`${active.length} 件の平均（除外を除く）`} />
+          <Kpi label="平均利益率" value={pctFmt(kpi.avgMargin)} sub="除外・送料表外を除く平均" />
           <Kpi
             label="狙い目候補"
             value={`${kpi.targets} 件`}
-            sub={`純利益 ${yen(bundle.settings.targetMinProfit)}以上・利益率 ${bundle.settings.targetMinMargin}%以上`}
+            sub={`在庫あり・純利益 ${yen(bundle.settings.targetMinProfit)}以上・利益率 ${bundle.settings.targetMinMargin}%以上`}
             tone="positive"
           />
           <Kpi label="監視中（出品中）" value={`${kpi.listed} 件`} sub="自動監視はフェーズ4で追加" />
@@ -344,7 +348,7 @@ export function ResearchView({ bundle, rows }: { bundle: SettingsBundle; rows: P
                     className={cn(
                       "cursor-pointer transition hover:bg-muted/50",
                       row.original.isTarget && "bg-positive/[0.04]",
-                      row.original.result.profitJpy < 0 && "bg-negative/[0.03]",
+                      (row.original.result.profitJpy ?? 0) < 0 && "bg-negative/[0.03]",
                     )}
                   >
                     {row.getAllCells().map((cell) => (

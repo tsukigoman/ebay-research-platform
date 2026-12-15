@@ -5,6 +5,7 @@ const fee: FeeProfile = { fvfRate: 13.6, fixedFeeLowUsd: 0.3, fixedFeeHighUsd: 0
 const base: ProfitSettings = {
   fxRate: 150,
   fxBuffer: 3,
+  salesTaxRate: 0,
   adRate: 0,
   payoneerRate: 2,
   packagingJpy: 100,
@@ -48,6 +49,17 @@ describe("profit", () => {
     expect(r.profitJpy).toBe(2095);
   });
 
+  it("reduces tax refund for non-invoice purchases", () => {
+    const r = calculateProfit({ ...input, taxCreditRatio: 0.7 }, fee, { ...base, taxRefundEnabled: true }, tiers);
+    expect(r.taxRefundJpy).toBe(560);
+  });
+
+  it("charges FVF and intl fee on sales-tax-inclusive amount", () => {
+    const r = calculateProfit(input, fee, { ...base, salesTaxRate: 8 }, tiers);
+    // (13.6 + 1.35)% of 108 + 0.4 = 16.546
+    expect(r.ebayFeesUsd).toBeCloseTo(16.55, 2);
+  });
+
   it("uses volumetric weight when larger", () => {
     expect(volumetricWeightG(20, 20, 10, 5000)).toBe(800);
     const r = calculateProfit({ ...input, lengthCm: 20, widthCm: 20, heightCm: 10 }, fee, base, tiers);
@@ -59,14 +71,17 @@ describe("profit", () => {
     expect(lookupShipping(tiers, 1500)).toBeNull();
     const r = calculateProfit({ ...input, weightG: 1500 }, fee, base, tiers);
     expect(r.shippingOutOfRange).toBe(true);
+    expect(r.profitJpy).toBeNull();
+    expect(r.marginPct).toBeNull();
     expect(r.breakEvenPriceUsd).toBeNull();
   });
 
   it("break-even price yields ~zero profit", () => {
-    for (const s of [base, { ...base, taxRefundEnabled: true, adRate: 3, ddpEnabled: true, dutyRate: 15, ddpFeeJpy: 300 }]) {
-      const be = calculateProfit(input, fee, s, tiers).breakEvenPriceUsd!;
-      const r = calculateProfit({ ...input, priceUsd: be }, fee, s, tiers);
-      expect(Math.abs(r.profitJpy)).toBeLessThanOrEqual(2);
+    for (const s of [base, { ...base, taxRefundEnabled: true, adRate: 3, ddpEnabled: true, dutyRate: 15, ddpFeeJpy: 300, salesTaxRate: 8 }]) {
+      const inp = { ...input, taxCreditRatio: 0.7 };
+      const be = calculateProfit(inp, fee, s, tiers).breakEvenPriceUsd!;
+      const r = calculateProfit({ ...inp, priceUsd: be }, fee, s, tiers);
+      expect(Math.abs(r.profitJpy!)).toBeLessThanOrEqual(2);
     }
   });
 

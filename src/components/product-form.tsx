@@ -6,7 +6,15 @@ import { ProfitBreakdown, ProfitSummary } from "@/components/profit-breakdown";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { calculateProfit, isTarget } from "@/lib/profit";
-import { PLATFORM_LABEL, STATUS_LABEL, type ProductRow, type SettingsBundle } from "@/lib/types";
+import {
+  PLATFORM_LABEL,
+  STATUS_LABEL,
+  TAX_TREATMENT_LABEL,
+  taxCreditRatio,
+  type ProductRow,
+  type SettingsBundle,
+  type TaxTreatment,
+} from "@/lib/types";
 
 export type FormState = {
   id?: number;
@@ -34,6 +42,7 @@ export type FormState = {
   sourcePriceJpy: string;
   domesticShippingJpy: string;
   inStock: boolean;
+  taxTreatment: TaxTreatment;
 };
 
 const s = (v: number | null | undefined) => (v === null || v === undefined ? "" : String(v));
@@ -64,6 +73,7 @@ export function emptyForm(bundle: SettingsBundle): FormState {
     sourcePriceJpy: "",
     domesticShippingJpy: "0",
     inStock: true,
+    taxTreatment: "invoice",
   };
 }
 
@@ -94,6 +104,7 @@ export function formFromRow(row: ProductRow, bundle: SettingsBundle): FormState 
     sourcePriceJpy: s(row.source.priceJpy),
     domesticShippingJpy: s(row.source.domesticShippingJpy),
     inStock: row.source.inStock,
+    taxTreatment: row.source.taxTreatment,
   };
 }
 
@@ -128,6 +139,7 @@ export function ProductForm({
         priceUsd: n(f.priceUsd),
         shippingChargedUsd: n(f.shippingUsd),
         sourcePriceJpy: n(f.sourcePriceJpy),
+        taxCreditRatio: taxCreditRatio(f.taxTreatment, bundle.settings),
         domesticShippingJpy: n(f.domesticShippingJpy),
         weightG: n(f.weightG),
         lengthCm: n(f.lengthCm),
@@ -140,7 +152,7 @@ export function ProductForm({
     );
   }, [f, bundle]);
   const target =
-    !result.shippingOutOfRange &&
+    f.inStock &&
     isTarget(result.profitJpy, result.marginPct, bundle.settings.targetMinProfit, bundle.settings.targetMinMargin);
 
   const fields = (
@@ -212,7 +224,15 @@ export function ProductForm({
         <h3 className="text-xs font-semibold tracking-wide text-muted-foreground">仕入れ先</h3>
         <div className="grid grid-cols-3 gap-3">
           <Field label="仕入れ先">
-            <Select name="platform" value={f.platform} onChange={set("platform")}>
+            <Select
+              name="platform"
+              value={f.platform}
+              onChange={(e) => {
+                const platform = e.target.value as FormState["platform"];
+                // メルカリは個人出品者が多いため、インボイスなしを初期値にする
+                setF((p) => ({ ...p, platform, taxTreatment: platform === "mercari" ? "none" : p.taxTreatment }));
+              }}
+            >
               {Object.entries(PLATFORM_LABEL).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
@@ -232,6 +252,18 @@ export function ProductForm({
             />
           </Field>
         </div>
+        <Field
+          label="仕入れ先のインボイス登録"
+          hint="消費税還付の計算に使います。メルカリの個人出品者などは「なし」。古物商特例を使うかは税理士に確認してください"
+        >
+          <Select name="taxTreatment" value={f.taxTreatment} onChange={set("taxTreatment")}>
+            {Object.entries(TAX_TREATMENT_LABEL).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </Select>
+        </Field>
         <Field label="仕入れ先URL">
           <Input name="sourceUrl" value={f.sourceUrl} onChange={set("sourceUrl")} placeholder="https://item.rakuten.co.jp/..." />
         </Field>
@@ -296,7 +328,8 @@ export function ProductForm({
         setError(null);
         start(async () => {
           try {
-            await saveProduct(fd);
+            const res = await saveProduct(fd);
+            if (res.error) return setError(res.error);
             onSaved?.();
           } catch (e) {
             setError(e instanceof Error ? e.message : "保存に失敗しました");

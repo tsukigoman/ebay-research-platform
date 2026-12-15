@@ -5,7 +5,13 @@ import fs from "node:fs";
 import path from "node:path";
 import * as schema from "./schema";
 
-const DDL = `
+/**
+ * マイグレーション（DB構造の変更履歴）。PRAGMA user_version で適用済みの番号を管理する。
+ * 列やテーブルを追加するときは、配列の末尾に新しい SQL を足すこと（既存の要素は書き換えない）。
+ */
+const MIGRATIONS: string[] = [
+  // v1: 初期スキーマ
+  `
 CREATE TABLE IF NOT EXISTS settings (
   id INTEGER PRIMARY KEY,
   fx_rate REAL NOT NULL, fx_buffer REAL NOT NULL, fx_updated_at TEXT,
@@ -59,7 +65,26 @@ CREATE TABLE IF NOT EXISTS alerts (
 CREATE INDEX IF NOT EXISTS idx_ebay_product ON ebay_listings(product_id);
 CREATE INDEX IF NOT EXISTS idx_source_product ON source_offers(product_id);
 CREATE INDEX IF NOT EXISTS idx_rates_service ON shipping_rates(service_id);
-`;
+`,
+  // v2: 売上税率・インボイス区分
+  `
+ALTER TABLE settings ADD COLUMN sales_tax_rate REAL NOT NULL DEFAULT 8;
+ALTER TABLE settings ADD COLUMN non_invoice_credit_rate REAL NOT NULL DEFAULT 70;
+ALTER TABLE source_offers ADD COLUMN tax_treatment TEXT NOT NULL DEFAULT 'invoice';
+CREATE INDEX IF NOT EXISTS idx_history_offer ON price_history(source_offer_id);
+CREATE INDEX IF NOT EXISTS idx_alerts_product ON alerts(product_id);
+`,
+];
+
+function migrate(sqlite: Database.Database) {
+  const current = sqlite.pragma("user_version", { simple: true }) as number;
+  for (let v = current; v < MIGRATIONS.length; v++) {
+    sqlite.transaction(() => {
+      sqlite.exec(MIGRATIONS[v]);
+      sqlite.pragma(`user_version = ${v + 1}`);
+    })();
+  }
+}
 
 function seed(sqlite: Database.Database) {
   const has = sqlite.prepare("SELECT COUNT(*) AS c FROM settings").get() as { c: number };
@@ -91,16 +116,42 @@ function seed(sqlite: Database.Database) {
   tx();
 }
 
-function open() {
-  const file = process.env.DATABASE_PATH ?? path.join(process.cwd(), "data", "app.db");
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const sqlite = new Database(file);
-  sqlite.pragma("journal_mode = WAL");
-  sqlite.exec(DDL);
-  seed(sqlite);
-  return drizzle(sqlite, { schema });
+function dbFile() {
+  return process.env.DATABASE_PATH ?? path.join(process.cwd(), "data", "app.db");
 }
 
+function open() {
+  const file = dbFile();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const sqlite = new Database(file);
+  sqlite.pragma("busy_timeout = 5000");
+  sqlite.pragma("journal_mode = WAL");
+  sqlite.pragma("foreign_keys = ON");
+  migrate(sqlite);
+  seed(sqlite);
+  return { sqlite, orm: drizzle(sqlite, { schema }) };
+}
+
+/** オンラインバックアップ（アプリ起動中でも安全に、WAL の内容も含めて1ファイルに保存） */
+export async function backupDatabase(): Promise<string> {
+  const dir = path.join(path.dirname(dbFile()), "backups");
+  fs.mkdirSync(dir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+  const dest = path.join(dir, `app-${stamp}.db`);
+  await rawSqlite().backup(dest);
+  return dest;
+}
+
+// 初回アクセス時に接続する（ビルド時に DB を開かないため）
 const g = globalThis as unknown as { __db?: ReturnType<typeof open> };
-export const db = g.__db ?? (g.__db = open());
+const conn = () => g.__db ?? (g.__db = open());
+const rawSqlite = () => conn().sqlite;
+type Orm = ReturnType<typeof open>["orm"];
+export const db = new Proxy({} as Orm, {
+  get(_t, prop) {
+    const orm = conn().orm;
+    const v = Reflect.get(orm, prop, orm);
+    return typeof v === "function" ? v.bind(orm) : v;
+  },
+});
 export { schema };

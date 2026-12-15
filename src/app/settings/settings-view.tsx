@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Check, Plus, Trash2 } from "lucide-react";
+import { Check, DatabaseBackup, Plus, Trash2 } from "lucide-react";
 import {
+  createBackup,
   deleteFeeProfile,
   deleteShippingService,
   saveFeeProfile,
@@ -37,14 +38,21 @@ export function SettingsView({ bundle }: { bundle: SettingsBundle }) {
   const { settings: s, feeProfiles, shippingServices } = bundle;
   const [pending, start] = useTransition();
   const [saved, flash] = useSaved();
+  const [error, setError] = useState<string | null>(null);
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6 p-6">
       <form
         action={(fd) =>
           start(async () => {
-            await saveSettings(fd);
-            flash();
+            setError(null);
+            try {
+              const res = await saveSettings(fd);
+              if (res.error) return setError(res.error);
+              flash();
+            } catch (e) {
+              setError(e instanceof Error ? e.message : "保存に失敗しました");
+            }
           })
         }
       >
@@ -52,7 +60,12 @@ export function SettingsView({ bundle }: { bundle: SettingsBundle }) {
           <CardHeader
             title="基本設定"
             description="為替・各種手数料・税務モード・狙い目の基準"
-            action={<SaveButton pending={pending} saved={saved} />}
+            action={
+              <div className="flex items-center gap-3">
+                {error && <span className="text-xs text-negative">{error}</span>}
+                <SaveButton pending={pending} saved={saved} />
+              </div>
+            }
           />
           <div className="grid gap-5 p-5 md:grid-cols-3">
             <Field
@@ -63,6 +76,9 @@ export function SettingsView({ bundle }: { bundle: SettingsBundle }) {
             </Field>
             <Field label="為替バッファ（円）" hint="実勢レートからこの円数を引いて計算します">
               <Input name="fxBuffer" type="number" step="0.1" defaultValue={s.fxBuffer} />
+            </Field>
+            <Field label="想定売上税率（%）" hint="eBay の手数料は米国の売上税込みの金額にかかるため、その分を見込みます">
+              <Input name="salesTaxRate" type="number" step="0.1" defaultValue={s.salesTaxRate} />
             </Field>
             <Field label="広告費率（%）" hint="Promoted Listings General の設定率">
               <Input name="adRate" type="number" step="0.1" defaultValue={s.adRate} />
@@ -94,7 +110,12 @@ export function SettingsView({ bundle }: { bundle: SettingsBundle }) {
                 ))}
               </Select>
             </Field>
-            <div />
+            <Field
+              label="インボイスなし仕入れの控除割合（%）"
+              hint="経過措置の割合。2026/10〜2028/9 は 70%（その後 50%→30%→0%）"
+            >
+              <Input name="nonInvoiceCreditRate" type="number" defaultValue={s.nonInvoiceCreditRate} />
+            </Field>
             <Field label="狙い目：純利益 下限（円）">
               <Input name="targetMinProfit" type="number" defaultValue={s.targetMinProfit} />
             </Field>
@@ -128,7 +149,41 @@ export function SettingsView({ bundle }: { bundle: SettingsBundle }) {
 
       <FeeProfiles bundle={bundle} />
       <ShippingServices services={shippingServices} />
+      <Backup />
     </div>
+  );
+}
+
+function Backup() {
+  const [pending, start] = useTransition();
+  const [result, setResult] = useState<string | null>(null);
+  return (
+    <Card>
+      <CardHeader
+        title="バックアップ"
+        description="登録した商品と設定を、data\\backups フォルダに日時つきで保存します（アプリを起動したままで大丈夫です）"
+        action={
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={pending}
+            onClick={() =>
+              start(async () => {
+                try {
+                  setResult(`保存しました: ${await createBackup()}`);
+                } catch (e) {
+                  setResult(e instanceof Error ? e.message : "バックアップに失敗しました");
+                }
+              })
+            }
+          >
+            <DatabaseBackup className="size-3.5" />
+            {pending ? "保存中…" : "今すぐバックアップ"}
+          </Button>
+        }
+      />
+      {result && <p className="px-5 py-3 font-mono text-xs break-all text-muted-foreground">{result}</p>}
+    </Card>
   );
 }
 
