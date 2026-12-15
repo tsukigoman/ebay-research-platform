@@ -74,6 +74,17 @@ ALTER TABLE source_offers ADD COLUMN tax_treatment TEXT NOT NULL DEFAULT 'invoic
 CREATE INDEX IF NOT EXISTS idx_history_offer ON price_history(source_offer_id);
 CREATE INDEX IF NOT EXISTS idx_alerts_product ON alerts(product_id);
 `,
+  // v3: 為替を「安全マージン込みの固定レート」方式に変更
+  `
+ALTER TABLE settings ADD COLUMN market_rate REAL NOT NULL DEFAULT 150;
+ALTER TABLE settings ADD COLUMN market_rate_updated_at TEXT;
+ALTER TABLE settings ADD COLUMN market_rate_at_review REAL NOT NULL DEFAULT 150;
+ALTER TABLE settings ADD COLUMN fx_margin_yen REAL NOT NULL DEFAULT 5;
+ALTER TABLE settings ADD COLUMN fx_review_threshold_yen REAL NOT NULL DEFAULT 5;
+ALTER TABLE settings ADD COLUMN fx_review_days INTEGER NOT NULL DEFAULT 30;
+UPDATE settings SET market_rate = fx_rate, market_rate_at_review = fx_rate,
+  fx_rate = fx_rate - fx_buffer, fx_updated_at = COALESCE(fx_updated_at, datetime('now'));
+`,
 ];
 
 function migrate(sqlite: Database.Database) {
@@ -109,9 +120,11 @@ function seed(sqlite: Database.Database) {
         `INSERT INTO settings (id, fx_rate, fx_buffer, fx_updated_at, ad_rate, payoneer_rate, packaging_jpy,
           volumetric_divisor, tax_refund_enabled, ddp_enabled, duty_rate, ddp_fee_jpy,
           target_min_profit, target_min_margin, default_fee_profile_id, default_shipping_service_id)
-         VALUES (1, 150, 3, NULL, 0, 2, 150, 5000, 1, 0, 0, 0, 2000, 15, ?, ?)`,
+         VALUES (1, 145, 0, ?, 0, 2, 150, 5000, 1, 0, 0, 0, 2000, 15, ?, ?)`,
       )
-      .run(fee.lastInsertRowid, sp);
+      .run(new Date().toISOString(), fee.lastInsertRowid, sp);
+    // 実勢 150円・安全マージン 5円 → 固定レート 145円（初期値。設定画面で必ず更新すること）
+    sqlite.prepare("UPDATE settings SET market_rate = 150, market_rate_at_review = 150 WHERE id = 1").run();
   });
   tx();
 }

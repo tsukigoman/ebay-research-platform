@@ -70,7 +70,7 @@ export function ProfitBreakdown({ r }: { r: ProfitResult }) {
     <div className="rounded-lg border bg-card">
       <div className="flex items-center justify-between border-b px-4 py-2.5 text-xs">
         <span className="text-muted-foreground">
-          売上（適用レート ¥{r.appliedFxRate.toFixed(2)}）
+          売上（固定レート ¥{r.appliedFxRate.toFixed(2)}）
         </span>
         <span className="font-mono font-semibold tabular-nums">{yen(r.revenueJpy)}</span>
       </div>

@@ -128,14 +128,21 @@ export async function setProductStatus(id: number, status: "candidate" | "listed
 export async function saveSettings(fd: FormData): Promise<ActionResult> {
   const current = db.select().from(schema.settings).where(eq(schema.settings.id, 1)).get()!;
   const fxRate = num(fd, "fxRate", current.fxRate);
-  const fxBuffer = num(fd, "fxBuffer");
-  if (fxRate <= 0) return { error: "為替レートを入力してください" };
-  if (fxBuffer >= fxRate) return { error: "為替バッファがレートより大きくなっています" };
+  const marketRate = num(fd, "marketRate", current.marketRate);
+  if (fxRate <= 0 || marketRate <= 0) return { error: "為替レートを入力してください" };
+  const now = new Date().toISOString();
+  // 固定レートを変えた or 「見直し済み」にチェック → 見直し日と、その時点の実勢を記録
+  const reviewed = fxRate !== current.fxRate || bool(fd, "fxReviewed");
   db.update(schema.settings)
     .set({
       fxRate,
-      fxBuffer,
-      fxUpdatedAt: fxRate !== current.fxRate ? new Date().toISOString() : current.fxUpdatedAt,
+      fxUpdatedAt: reviewed ? now : current.fxUpdatedAt,
+      marketRate,
+      marketRateUpdatedAt: marketRate !== current.marketRate ? now : current.marketRateUpdatedAt,
+      marketRateAtReview: reviewed ? marketRate : current.marketRateAtReview,
+      fxMarginYen: num(fd, "fxMarginYen", 5),
+      fxReviewThresholdYen: num(fd, "fxReviewThresholdYen", 5) || 5,
+      fxReviewDays: Math.round(num(fd, "fxReviewDays", 30)) || 30,
       salesTaxRate: num(fd, "salesTaxRate"),
       nonInvoiceCreditRate: Math.min(100, num(fd, "nonInvoiceCreditRate")),
       adRate: num(fd, "adRate"),

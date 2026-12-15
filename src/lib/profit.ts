@@ -17,10 +17,11 @@ export type FeeProfile = {
 export type ShippingTier = { weightToG: number; priceJpy: number };
 
 export type ProfitSettings = {
-  /** 実勢 USD/JPY */
+  /**
+   * 計算用の固定レート USD/JPY（実勢より数円〜10円ほど円高に設定した安全マージン込みの値）。
+   * 実勢レートで直接計算はしない。見直しは実勢が 5円以上動いた時か月1回。
+   */
   fxRate: number;
-  /** 為替安全バッファ (円) */
-  fxBuffer: number;
   /** 想定売上税率 (%)。eBay の落札手数料・海外決済手数料は売上税込みの金額にかかる */
   salesTaxRate: number;
   /** 広告費率 (%) Promoted Listings General */
@@ -116,7 +117,7 @@ export function calculateProfit(
   s: ProfitSettings,
   shippingTiers: ShippingTier[],
 ): ProfitResult {
-  const r = s.fxRate - s.fxBuffer;
+  const r = s.fxRate;
   const totalUsd = input.priceUsd + input.shippingChargedUsd;
 
   const volW = volumetricWeightG(input.lengthCm, input.widthCm, input.heightCm, s.volumetricDivisor);
@@ -181,7 +182,7 @@ function breakEvenPrice(
   intlShipping: number | null,
 ): number | null {
   if (intlShipping === null) return null;
-  const r = s.fxRate - s.fxBuffer;
+  const r = s.fxRate;
   const a = (pct(fee.fvfRate) + pct(fee.intlFeeRate)) * (1 + pct(s.salesTaxRate)) + pct(s.adRate);
   const p = pct(s.payoneerRate);
   const d = s.ddpEnabled ? pct(s.dutyRate) : 0;

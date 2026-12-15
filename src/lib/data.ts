@@ -12,10 +12,15 @@ export function getSettingsBundle(): SettingsBundle {
   return {
     settings: {
       fxRate: s.fxRate,
-      fxBuffer: s.fxBuffer,
       salesTaxRate: s.salesTaxRate,
       nonInvoiceCreditRate: s.nonInvoiceCreditRate,
       fxUpdatedAt: s.fxUpdatedAt,
+      marketRate: s.marketRate,
+      marketRateUpdatedAt: s.marketRateUpdatedAt,
+      marketRateAtReview: s.marketRateAtReview,
+      fxMarginYen: s.fxMarginYen,
+      fxReviewThresholdYen: s.fxReviewThresholdYen,
+      fxReviewDays: s.fxReviewDays,
       adRate: s.adRate,
       payoneerRate: s.payoneerRate,
       packagingJpy: s.packagingJpy,

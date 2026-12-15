@@ -2,10 +2,24 @@ import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const settings = sqliteTable("settings", {
   id: integer("id").primaryKey(),
+  /** 計算用固定レート */
   fxRate: real("fx_rate").notNull(),
+  /** 旧：為替バッファ（v3 以降は未使用） */
   fxBuffer: real("fx_buffer").notNull(),
+  /** 実勢レート（フェーズ2で自動取得） */
+  marketRate: real("market_rate").notNull().default(150),
+  marketRateUpdatedAt: text("market_rate_updated_at"),
+  /** 固定レートを決めた（見直した）時点の実勢レート */
+  marketRateAtReview: real("market_rate_at_review").notNull().default(150),
+  /** 実勢 − この円数 を固定レートの目安にする */
+  fxMarginYen: real("fx_margin_yen").notNull().default(5),
+  /** 実勢がこの円数以上動いたら見直し */
+  fxReviewThresholdYen: real("fx_review_threshold_yen").notNull().default(5),
+  /** 前回の見直しからこの日数が過ぎたら見直し */
+  fxReviewDays: integer("fx_review_days").notNull().default(30),
   salesTaxRate: real("sales_tax_rate").notNull().default(8),
   nonInvoiceCreditRate: real("non_invoice_credit_rate").notNull().default(70),
+  /** 固定レートを最後に見直した日時 */
   fxUpdatedAt: text("fx_updated_at"),
   adRate: real("ad_rate").notNull(),
   payoneerRate: real("payoneer_rate").notNull(),

@@ -14,7 +14,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import type { SettingsBundle, ShippingServiceRow } from "@/lib/types";
+import { fxReviewStatus, type AppSettings, type SettingsBundle, type ShippingServiceRow } from "@/lib/types";
+import { FxReviewBanner } from "@/components/fx-review-banner";
 
 function useSaved() {
   const [saved, setSaved] = useState(false);
@@ -68,15 +69,7 @@ export function SettingsView({ bundle }: { bundle: SettingsBundle }) {
             }
           />
           <div className="grid gap-5 p-5 md:grid-cols-3">
-            <Field
-              label="実勢レート（USD/JPY）"
-              hint={`フェーズ2で毎日自動取得になります。${s.fxUpdatedAt ? `最終更新: ${new Date(s.fxUpdatedAt).toLocaleString("ja-JP")}` : ""}`}
-            >
-              <Input name="fxRate" type="number" step="0.01" defaultValue={s.fxRate} />
-            </Field>
-            <Field label="為替バッファ（円）" hint="実勢レートからこの円数を引いて計算します">
-              <Input name="fxBuffer" type="number" step="0.1" defaultValue={s.fxBuffer} />
-            </Field>
+            <FxSection s={s} />
             <Field label="想定売上税率（%）" hint="eBay の手数料は米国の売上税込みの金額にかかるため、その分を見込みます">
               <Input name="salesTaxRate" type="number" step="0.1" defaultValue={s.salesTaxRate} />
             </Field>
@@ -184,6 +177,63 @@ function Backup() {
       />
       {result && <p className="px-5 py-3 font-mono text-xs break-all text-muted-foreground">{result}</p>}
     </Card>
+  );
+}
+
+function FxSection({ s }: { s: AppSettings }) {
+  const [market, setMarket] = useState(String(s.marketRate));
+  const [margin, setMargin] = useState(String(s.fxMarginYen));
+  const [fixed, setFixed] = useState(String(s.fxRate));
+  const suggested = Math.floor((Number(market) - Number(margin)) * 100) / 100;
+  const status = fxReviewStatus(s);
+  const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString("ja-JP") : "未設定");
+  return (
+    <div className="flex flex-col gap-4 rounded-lg border bg-muted/30 p-4 md:col-span-3">
+      <div>
+        <h3 className="text-sm font-semibold">為替（安全マージン込みの固定レート）</h3>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          利益は下の「計算用固定レート」で計算します。実勢より数円〜10円ほど円高に設定して基本は放置し、実勢が{" "}
+          {s.fxReviewThresholdYen}円以上動いた時か {s.fxReviewDays} 日ごとに見直します。
+        </p>
+      </div>
+      {status.needed && <FxReviewBanner reasons={status.reasons} />}
+      <div className="grid gap-4 md:grid-cols-4">
+        <Field label="実勢レート（USD/JPY）" hint={`比較用。フェーズ2で毎日自動取得。更新: ${fmt(s.marketRateUpdatedAt)}`}>
+          <Input name="marketRate" type="number" step="0.01" value={market} onChange={(e) => setMarket(e.target.value)} />
+        </Field>
+        <Field label="安全マージン（円）" hint="実勢からこの円数だけ円高にした値を目安にします（推奨 3〜10円）">
+          <Input name="fxMarginYen" type="number" step="0.5" value={margin} onChange={(e) => setMargin(e.target.value)} />
+        </Field>
+        <Field label="計算用固定レート" hint={`最終見直し: ${fmt(s.fxUpdatedAt)}（見直し時の実勢 ¥${s.marketRateAtReview.toFixed(2)}）`}>
+          <div className="flex gap-2">
+            <Input name="fxRate" type="number" step="0.01" value={fixed} onChange={(e) => setFixed(e.target.value)} />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-9 shrink-0"
+              title="実勢 − 安全マージン を入れる"
+              onClick={() => setFixed(String(suggested))}
+              disabled={!Number.isFinite(suggested) || suggested <= 0}
+            >
+              ¥{Number.isFinite(suggested) ? suggested.toFixed(2) : "—"}
+            </Button>
+          </div>
+        </Field>
+        <div className="flex flex-col justify-end gap-2 pb-0.5">
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" name="fxReviewed" className="size-4 accent-[var(--accent)]" />
+            レートは変えずに「見直し済み」にする
+          </label>
+        </div>
+        <Field label="見直し基準：実勢の変動（円）">
+          <Input name="fxReviewThresholdYen" type="number" step="0.5" defaultValue={s.fxReviewThresholdYen} />
+        </Field>
+        <Field label="見直し基準：日数">
+          <Input name="fxReviewDays" type="number" defaultValue={s.fxReviewDays} />
+        </Field>
+      </div>
+    </div>
   );
 }
 

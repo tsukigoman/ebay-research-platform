@@ -20,7 +20,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/input";
 import { Sheet } from "@/components/ui/sheet";
-import { PLATFORM_LABEL, STATUS_LABEL, type Platform, type ProductRow, type SettingsBundle } from "@/lib/types";
+import { FxReviewBanner } from "@/components/fx-review-banner";
+import { PLATFORM_LABEL, STATUS_LABEL, fxReviewStatus, type Platform, type ProductRow, type SettingsBundle } from "@/lib/types";
 import { cn, intFmt, pctFmt, usd, yen } from "@/lib/utils";
 
 const features = tableFeatures({
@@ -222,6 +223,7 @@ export function ResearchView({ bundle, rows }: { bundle: SettingsBundle; rows: P
     listed: rows.filter((r) => r.status === "listed").length,
     fx: bundle.settings.fxRate,
   };
+  const fx = fxReviewStatus(bundle.settings);
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setFilters((f) => ({ ...f, [k]: v }));
   const filterCount = Object.entries(filters).filter(([k, v]) => v !== EMPTY[k as keyof Filters]).length;
 
@@ -248,11 +250,13 @@ export function ResearchView({ bundle, rows }: { bundle: SettingsBundle; rows: P
           />
           <Kpi label="監視中（出品中）" value={`${kpi.listed} 件`} sub="自動監視はフェーズ4で追加" />
           <Kpi
-            label="USD/JPY"
+            label="計算用レート（固定）"
             value={`¥${kpi.fx.toFixed(2)}`}
-            sub={`計算レート ¥${(kpi.fx - bundle.settings.fxBuffer).toFixed(2)}（−${bundle.settings.fxBuffer}円）`}
+            sub={`実勢 ¥${bundle.settings.marketRate.toFixed(2)}・マージン ${(bundle.settings.marketRate - kpi.fx).toFixed(2)}円`}
+            tone={fx.needed ? "warning" : undefined}
           />
         </div>
+        {fx.needed && <FxReviewBanner reasons={fx.reasons} link />}
 
         <Card className="flex flex-col gap-3 p-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -447,11 +451,11 @@ export function ResearchView({ bundle, rows }: { bundle: SettingsBundle; rows: P
   );
 }
 
-function Kpi({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: "positive" }) {
+function Kpi({ label, value, sub, tone }: { label: string; value: string; sub: string; tone?: "positive" | "warning" }) {
   return (
     <Card className="px-4 py-3.5">
       <div className="text-[11px] text-muted-foreground">{label}</div>
-      <div className={cn("mt-1 font-mono text-2xl font-semibold tabular-nums", tone === "positive" && "text-positive")}>{value}</div>
+      <div className={cn("mt-1 font-mono text-2xl font-semibold tabular-nums", tone === "positive" && "text-positive", tone === "warning" && "text-warning")}>{value}</div>
       <div className="mt-1 truncate text-[11px] text-muted-foreground">{sub}</div>
     </Card>
   );

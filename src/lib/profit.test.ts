@@ -3,8 +3,7 @@ import { calculateProfit, lookupShipping, volumetricWeightG, type FeeProfile, ty
 
 const fee: FeeProfile = { fvfRate: 13.6, fixedFeeLowUsd: 0.3, fixedFeeHighUsd: 0.4, intlFeeRate: 1.35 };
 const base: ProfitSettings = {
-  fxRate: 150,
-  fxBuffer: 3,
+  fxRate: 147,
   salesTaxRate: 0,
   adRate: 0,
   payoneerRate: 2,
