@@ -88,6 +88,14 @@ ALTER TABLE settings ADD COLUMN fx_review_days INTEGER NOT NULL DEFAULT 30;
 UPDATE settings SET market_rate = fx_rate, market_rate_at_review = fx_rate,
   fx_rate = fx_rate - fx_buffer, fx_updated_at = COALESCE(fx_updated_at, datetime('now'));
 `,
+  // v4: 自動リサーチ（API キーの保存・既定重量・eBay 相場の基準）
+  `
+CREATE TABLE IF NOT EXISTS api_credentials (
+  key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+ALTER TABLE settings ADD COLUMN default_weight_g REAL NOT NULL DEFAULT 500;
+ALTER TABLE settings ADD COLUMN ebay_price_basis TEXT NOT NULL DEFAULT 'p25';
+`,
 ];
 
 function migrate(sqlite: SqliteDatabase) {

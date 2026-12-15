@@ -230,7 +230,7 @@ export function ResearchView({ bundle, rows }: { bundle: SettingsBundle; rows: P
   return (
     <>
       <PageHeader
-        title="リサーチ一覧"
+        title="保存した商品"
         description="列見出しクリックで並べ替え（Shift+クリックで複数条件）"
         action={
           <Button size="sm" onClick={() => setCreating(true)}>

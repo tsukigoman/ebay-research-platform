@@ -33,6 +33,8 @@ export type AppSettings = ProfitSettings & {
   fxMarginYen: number;
   fxReviewThresholdYen: number;
   fxReviewDays: number;
+  defaultWeightG: number;
+  ebayPriceBasis: "p25" | "median";
   /** インボイスなし仕入れの控除割合 (%) */
   nonInvoiceCreditRate: number;
   targetMinProfit: number;

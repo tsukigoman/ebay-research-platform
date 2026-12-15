@@ -1,13 +1,14 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { PageHeader } from "@/components/page-header";
+import { getCredentialStatus } from "@/lib/credentials";
 import { getSettingsBundle } from "@/lib/data";
 import { SettingsView } from "./settings-view";
 
 async function SettingsData() {
   await connection();
   const bundle = getSettingsBundle();
-  return <SettingsView bundle={bundle} />;
+  return <SettingsView bundle={bundle} credentials={getCredentialStatus()} />;
 }
 
 export default function SettingsPage() {

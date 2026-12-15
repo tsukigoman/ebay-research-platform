@@ -21,6 +21,8 @@ export function getSettingsBundle(): SettingsBundle {
       fxMarginYen: s.fxMarginYen,
       fxReviewThresholdYen: s.fxReviewThresholdYen,
       fxReviewDays: s.fxReviewDays,
+      defaultWeightG: s.defaultWeightG,
+      ebayPriceBasis: s.ebayPriceBasis,
       adRate: s.adRate,
       payoneerRate: s.payoneerRate,
       packagingJpy: s.packagingJpy,
