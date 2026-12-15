@@ -11,6 +11,8 @@ export type JapanOffer = {
   priceJpy: number;
   /** 送料無料なら 0、送料別・不明なら null */
   shippingJpy: number | null;
+  /** 送料の状態（画面表示用）。例：送料別・条件付き送料無料 */
+  shippingLabel?: string;
   url: string;
   imageUrl: string | null;
   inStock: boolean;
@@ -53,6 +55,7 @@ export function parseRakuten(json: unknown): JapanOffer[] {
         priceJpy: Number(it.itemPrice),
         // postageFlag: 0 = 送料込み、1 = 送料別
         shippingJpy: it.postageFlag === 0 ? 0 : null,
+        shippingLabel: it.postageFlag === 0 ? "送料込み" : "送料別",
         url: it.itemUrl ?? "",
         imageUrl: typeof img === "string" ? img : (img?.imageUrl ?? null),
         inStock: it.availability !== 0,
@@ -71,6 +74,7 @@ export async function searchRakuten(
     version?: string;
     hits?: number;
     minPriceJpy?: number;
+    freeShippingOnly?: boolean;
   },
   f: Fetch = fetch,
 ): Promise<JapanOffer[]> {
@@ -86,6 +90,7 @@ export async function searchRakuten(
     formatVersion: "2",
   });
   if (opts.minPriceJpy && opts.minPriceJpy > 0) qs.set("minPrice", String(Math.floor(opts.minPriceJpy)));
+  if (opts.freeShippingOnly) qs.set("postageFlag", "1");
   const origin = new URL(opts.referer).origin;
   const res = await f(`${RAKUTEN_BASE}/ichibams/api/IchibaItem/Search/${version}?${qs}`, {
     headers: { accessKey: opts.accessKey, Referer: opts.referer, Origin: origin },
@@ -116,7 +121,7 @@ type YahooHit = {
   inStock?: boolean;
   image?: { medium?: string; small?: string };
   condition?: string;
-  shipping?: { code?: number };
+  shipping?: { code?: number; name?: string };
   seller?: { name?: string };
 };
 
@@ -126,8 +131,9 @@ export function parseYahoo(json: unknown): JapanOffer[] {
     platform: "yahoo" as const,
     title: h.name!,
     priceJpy: Number(h.price),
-    // shipping.code: 2 = 送料無料
+    // shipping.code: 1 = 設定なし（送料別）、2 = 送料無料、3 = 条件付き送料無料。送料の金額は API では取れない
     shippingJpy: h.shipping?.code === 2 ? 0 : null,
+    shippingLabel: h.shipping?.code === 2 ? "送料無料" : h.shipping?.code === 3 ? "条件付き送料無料" : "送料別",
     url: h.url ?? "",
     imageUrl: h.image?.medium ?? h.image?.small ?? null,
     inStock: h.inStock !== false,
@@ -137,7 +143,15 @@ export function parseYahoo(json: unknown): JapanOffer[] {
 }
 
 export async function searchYahoo(
-  opts: { clientId: string; keyword: string; condition?: "new" | "used" | "any"; results?: number; minPriceJpy?: number },
+  opts: {
+    clientId: string;
+    keyword: string;
+    condition?: "new" | "used" | "any";
+    results?: number;
+    minPriceJpy?: number;
+    /** 送料無料の商品だけ */
+    freeShippingOnly?: boolean;
+  },
   f: Fetch = fetch,
 ): Promise<JapanOffer[]> {
   const qs = new URLSearchParams({
@@ -150,6 +164,7 @@ export async function searchYahoo(
   });
   if (opts.minPriceJpy && opts.minPriceJpy > 0) qs.set("price_from", String(Math.floor(opts.minPriceJpy)));
   if (opts.condition === "new" || opts.condition === "used") qs.set("condition", opts.condition);
+  if (opts.freeShippingOnly) qs.set("shipping", "free");
   const res = await f(`${YAHOO_BASE}/ShoppingWebService/V3/itemSearch?${qs}`);
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {

@@ -96,6 +96,10 @@ CREATE TABLE IF NOT EXISTS api_credentials (
 ALTER TABLE settings ADD COLUMN default_weight_g REAL NOT NULL DEFAULT 500;
 ALTER TABLE settings ADD COLUMN ebay_price_basis TEXT NOT NULL DEFAULT 'p25';
 `,
+  // v5: 国内送料が分からない商品に使う概算送料
+  `
+ALTER TABLE settings ADD COLUMN default_domestic_shipping_jpy REAL NOT NULL DEFAULT 600;
+`,
 ];
 
 function migrate(sqlite: SqliteDatabase) {

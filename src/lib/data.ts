@@ -23,6 +23,7 @@ export function getSettingsBundle(): SettingsBundle {
       fxReviewDays: s.fxReviewDays,
       defaultWeightG: s.defaultWeightG,
       ebayPriceBasis: s.ebayPriceBasis,
+      defaultDomesticShippingJpy: s.defaultDomesticShippingJpy,
       adRate: s.adRate,
       payoneerRate: s.payoneerRate,
       packagingJpy: s.packagingJpy,

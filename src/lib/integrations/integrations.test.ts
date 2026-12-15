@@ -133,6 +133,24 @@ describe("Yahoo!", () => {
     expect(u.searchParams.get("price_from")).toBeNull();
   });
 
+  it("labels shipping and can ask for free shipping only", async () => {
+    const r = parseYahoo({
+      hits: [
+        { name: "a", price: 1, shipping: { code: 1 } },
+        { name: "b", price: 2, shipping: { code: 2 } },
+        { name: "c", price: 3, shipping: { code: 3 } },
+      ],
+    });
+    expect(r.map((x) => [x.shippingJpy, x.shippingLabel])).toEqual([
+      [null, "送料別"],
+      [0, "送料無料"],
+      [null, "条件付き送料無料"],
+    ]);
+    const f = vi.fn().mockResolvedValue(ok({ hits: [] }));
+    await searchYahoo({ clientId: "cid", keyword: "x", freeShippingOnly: true }, f as unknown as typeof fetch);
+    expect(new URL(f.mock.calls[0][0]).searchParams.get("shipping")).toBe("free");
+  });
+
   it("sends price_from when a minimum price is set", async () => {
     const f = vi.fn().mockResolvedValue(ok({ hits: [] }));
     await searchYahoo({ clientId: "cid", keyword: "ポケモン", minPriceJpy: 3200.7 }, f as unknown as typeof fetch);
