@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { getEbayToken, parseEbaySearch, quantile, searchEbay } from "./ebay";
-import { parseRakuten, parseYahoo, searchRakuten, searchYahoo } from "./japan";
+import { matchesAllWords, parseRakuten, parseYahoo, searchRakuten, searchYahoo } from "./japan";
 
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
@@ -127,8 +127,25 @@ describe("Yahoo!", () => {
     const u = new URL(f.mock.calls[0][0]);
     expect(u.pathname).toBe("/ShoppingWebService/V3/itemSearch");
     expect(u.searchParams.get("appid")).toBe("cid");
-    expect(u.searchParams.get("sort")).toBe("+price");
+    expect(u.searchParams.get("sort")).toBe("-score");
     expect(u.searchParams.get("in_stock")).toBe("true");
     expect(u.searchParams.get("condition")).toBe("new");
+    expect(u.searchParams.get("price_from")).toBeNull();
+  });
+
+  it("sends price_from when a minimum price is set", async () => {
+    const f = vi.fn().mockResolvedValue(ok({ hits: [] }));
+    await searchYahoo({ clientId: "cid", keyword: "ポケモン", minPriceJpy: 3200.7 }, f as unknown as typeof fetch);
+    const u = new URL(f.mock.calls[0][0]);
+    expect(u.searchParams.get("price_from")).toBe("3200");
+  });
+});
+
+describe("matchesAllWords", () => {
+  it("requires every keyword word, ignoring width and case", () => {
+    expect(matchesAllWords("ポケモンカード 151 ＢＯＸ シュリンク付き", "ポケモンカード box")).toBe(true);
+    expect(matchesAllWords("ポケモン カード スリーブ", "ポケモンカード")).toBe(true);
+    expect(matchesAllWords("デッキシールド スリーブ", "ポケモンカード")).toBe(false);
+    expect(matchesAllWords("ポケモンカード 151", "ポケモンカード 151 box")).toBe(false);
   });
 });

@@ -281,7 +281,14 @@ export async function testApiConnection(kind: "ebay" | "rakuten" | "yahoo"): Pro
 export async function runKeywordResearch(input: import("@/lib/research").ResearchInput) {
   const { runResearch } = await import("@/lib/research");
   if (!input.jpKeyword.trim() && !input.enKeyword.trim())
-    return { ebay: null, offers: [], errors: ["キーワードを入力してください"], weightG: input.weightG };
+    return {
+      ebay: null,
+      offers: [],
+      errors: ["キーワードを入力してください"],
+      weightG: input.weightG,
+      minPriceJpy: 0,
+      excluded: 0,
+    };
   return runResearch(input);
 }
 

@@ -63,7 +63,15 @@ export function parseRakuten(json: unknown): JapanOffer[] {
 }
 
 export async function searchRakuten(
-  opts: { appId: string; accessKey: string; referer: string; keyword: string; version?: string; hits?: number },
+  opts: {
+    appId: string;
+    accessKey: string;
+    referer: string;
+    keyword: string;
+    version?: string;
+    hits?: number;
+    minPriceJpy?: number;
+  },
   f: Fetch = fetch,
 ): Promise<JapanOffer[]> {
   const version = opts.version || RAKUTEN_DEFAULT_VERSION;
@@ -72,11 +80,12 @@ export async function searchRakuten(
     accessKey: opts.accessKey,
     keyword: opts.keyword,
     hits: String(opts.hits ?? 30),
-    sort: "+itemPrice",
+    sort: "standard",
     availability: "1",
     format: "json",
     formatVersion: "2",
   });
+  if (opts.minPriceJpy && opts.minPriceJpy > 0) qs.set("minPrice", String(Math.floor(opts.minPriceJpy)));
   const origin = new URL(opts.referer).origin;
   const res = await f(`${RAKUTEN_BASE}/ichibams/api/IchibaItem/Search/${version}?${qs}`, {
     headers: { accessKey: opts.accessKey, Referer: opts.referer, Origin: origin },
@@ -128,16 +137,18 @@ export function parseYahoo(json: unknown): JapanOffer[] {
 }
 
 export async function searchYahoo(
-  opts: { clientId: string; keyword: string; condition?: "new" | "used" | "any"; results?: number },
+  opts: { clientId: string; keyword: string; condition?: "new" | "used" | "any"; results?: number; minPriceJpy?: number },
   f: Fetch = fetch,
 ): Promise<JapanOffer[]> {
   const qs = new URLSearchParams({
     appid: opts.clientId,
     query: opts.keyword,
-    results: String(opts.results ?? 30),
-    sort: "+price",
+    results: String(opts.results ?? 50),
+    // 安い順だと 1円の関連グッズ（スリーブ・シングルカード等）ばかりになるため、関連度順で取って後で利益順に並べる
+    sort: "-score",
     in_stock: "true",
   });
+  if (opts.minPriceJpy && opts.minPriceJpy > 0) qs.set("price_from", String(Math.floor(opts.minPriceJpy)));
   if (opts.condition === "new" || opts.condition === "used") qs.set("condition", opts.condition);
   const res = await f(`${YAHOO_BASE}/ShoppingWebService/V3/itemSearch?${qs}`);
   const json = await res.json().catch(() => ({}));
@@ -146,4 +157,22 @@ export async function searchYahoo(
     throw new Error(`Yahoo! の検索に失敗しました（${res.status}）${msg ? `：${msg}` : ""}`);
   }
   return parseYahoo(json);
+}
+
+/** 全角英数・記号を半角に、カタカナはそのまま、大文字小文字を無視して比べるための正規化 */
+export function normalizeForMatch(s: string): string {
+  return s
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\s　]+/g, " ")
+    .trim();
+}
+
+/** キーワードをスペースで区切った語が、すべて商品名に含まれるか */
+export function matchesAllWords(title: string, keyword: string): boolean {
+  const t = normalizeForMatch(title).replace(/\s/g, "");
+  return normalizeForMatch(keyword)
+    .split(" ")
+    .filter(Boolean)
+    .every((w) => t.includes(w.replace(/\s/g, "")));
 }

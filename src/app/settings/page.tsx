@@ -14,7 +14,7 @@ async function SettingsData() {
 export default function SettingsPage() {
   return (
     <>
-      <PageHeader title="送料・手数料設定" description="利益計算に使う料率・送料表・為替をここで管理します" />
+      <PageHeader title="設定" description="API キー・為替・手数料・送料表をここで管理します（API キーはページの下の方）" />
       <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">読み込み中…</div>}>
         <SettingsData />
       </Suspense>
