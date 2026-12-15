@@ -37,6 +37,8 @@ export type AppSettings = ProfitSettings & {
   ebayPriceBasis: "p25" | "median";
   /** 国内送料が分からない商品に使う概算送料（円） */
   defaultDomesticShippingJpy: number;
+  /** AI 調査員に使う Claude のモデル */
+  aiVerifyModel: string;
   /** インボイスなし仕入れの控除割合 (%) */
   nonInvoiceCreditRate: number;
   targetMinProfit: number;

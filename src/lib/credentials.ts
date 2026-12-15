@@ -12,6 +12,7 @@ export const CREDENTIAL_KEYS = [
   "amazonCredentialId",
   "amazonCredentialSecret",
   "amazonPartnerTag",
+  "anthropicApiKey",
 ] as const;
 export type CredentialKey = (typeof CREDENTIAL_KEYS)[number];
 export type Credentials = Partial<Record<CredentialKey, string>>;

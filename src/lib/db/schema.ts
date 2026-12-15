@@ -38,6 +38,7 @@ export const settings = sqliteTable("settings", {
   /** eBay 相場の基準：p25=安い方から25%の価格（控えめ） / median=中央値 */
   ebayPriceBasis: text("ebay_price_basis", { enum: ["p25", "median"] }).notNull().default("p25"),
   defaultDomesticShippingJpy: real("default_domestic_shipping_jpy").notNull().default(600),
+  aiVerifyModel: text("ai_verify_model").notNull().default("claude-opus-5-5"),
 });
 
 /** API キー（この PC の DB にだけ保存。画面には伏せ字で表示） */

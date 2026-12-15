@@ -2,13 +2,16 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { Check, ExternalLink, Loader2, Search, TriangleAlert } from "lucide-react";
+import { Bot, Check, ExternalLink, Loader2, Search, TriangleAlert } from "lucide-react";
 import { runKeywordResearch, saveResearchItem } from "@/app/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/input";
 import type { ResearchResponse, ResearchRow } from "@/lib/research";
+import { CONFIDENCE_LABEL, MATCH_LABEL } from "@/lib/matching";
+import { AI_MODELS } from "@/lib/ai-models";
+import type { AiVerdict } from "@/lib/ai-verify";
 import type { AppSettings } from "@/lib/types";
 import { cn, intFmt, pctFmt, usd, yen } from "@/lib/utils";
 
@@ -17,7 +20,7 @@ export function AutoResearch({
   configured,
 }: {
   settings: AppSettings;
-  configured: { ebay: boolean; rakuten: boolean; yahoo: boolean; amazon: boolean };
+  configured: { ebay: boolean; rakuten: boolean; yahoo: boolean; amazon: boolean; anthropic: boolean };
 }) {
   const [jp, setJp] = useState("");
   const [en, setEn] = useState("");
@@ -30,6 +33,11 @@ export function AutoResearch({
   const [minPrice, setMinPrice] = useState("");
   const [allWords, setAllWords] = useState(true);
   const [freeOnly, setFreeOnly] = useState(false);
+  const [matchEach, setMatchEach] = useState(true);
+  // AI の二重チェックは料金がかかるので、毎回オフから始めて確認してからオンにする
+  const [aiVerify, setAiVerify] = useState(false);
+  const [aiConfirm, setAiConfirm] = useState(false);
+  const aiModel = AI_MODELS.find((x) => x.id === settings.aiVerifyModel) ?? AI_MODELS[0];
   const [data, setData] = useState<ResearchResponse | null>(null);
   const [pending, start] = useTransition();
   const [saved, setSaved] = useState<Set<string>>(new Set());
@@ -51,6 +59,8 @@ export function AutoResearch({
           minPriceJpy: Number(minPrice) || undefined,
           requireAllWords: allWords,
           freeShippingOnly: freeOnly,
+          matchEach,
+          aiVerify: aiVerify && configured.anthropic,
         }),
       );
     });
@@ -137,6 +147,64 @@ export function AutoResearch({
               />
               送料無料の商品だけ
             </label>
+            <label className={cn("flex items-center gap-1.5", !configured.ebay && "text-muted-foreground")}>
+              <input
+                type="checkbox"
+                checked={matchEach && configured.ebay}
+                disabled={!configured.ebay}
+                onChange={(e) => setMatchEach(e.target.checked)}
+                className="size-4 accent-[var(--accent)]"
+              />
+              商品ごとに eBay で同じ商品を探す（JAN・型番）
+              {!configured.ebay && <span className="text-[11px]">（eBay キー登録後）</span>}
+            </label>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={aiVerify ? "default" : "outline"}
+                disabled={!configured.anthropic}
+                aria-pressed={aiVerify}
+                onClick={() => (aiVerify ? setAiVerify(false) : setAiConfirm(true))}
+              >
+                <Bot className="size-4" />
+                AI 二重チェック：{aiVerify ? "オン（有料）" : "オフ"}
+              </Button>
+              {!configured.anthropic && (
+                <Link href="/settings#api" className="text-[11px] text-accent underline">
+                  使うには設定で Anthropic の API キーを登録
+                </Link>
+              )}
+            </div>
+            {aiConfirm && (
+              <div
+                role="alertdialog"
+                aria-label="AI 二重チェックの料金の確認"
+                className="w-full rounded-lg border border-warning/50 bg-warning/10 p-4 text-sm"
+              >
+                <p className="font-semibold">AI 二重チェックをオンにすると料金がかかります</p>
+                <p className="mt-1 text-xs leading-relaxed">
+                  リサーチ1回につき最大20件を AI（{aiModel.label.split("（")[0]}）が確認します。料金は1件あたり約
+                  {aiModel.yenPerCheck}円、1回のリサーチで最大 約{Math.ceil(aiModel.yenPerCheck * 20)}
+                  円です（為替や商品名の長さで変わります）。Anthropic に登録したお支払い方法に請求されます。モデルは設定画面で変えられます。
+                </p>
+                <div className="mt-3 flex gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setAiVerify(true);
+                      setAiConfirm(false);
+                    }}
+                  >
+                    料金がかかることを理解してオンにする
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setAiConfirm(false)}>
+                    やめる
+                  </Button>
+                </div>
+              </div>
+            )}
             <span className="text-xs text-muted-foreground">仕入れ先：</span>
             <SourceToggle label="楽天市場" checked={useRakuten} onChange={setUseRakuten} ready={configured.rakuten} />
             <SourceToggle label="Yahoo!ショッピング" checked={useYahoo} onChange={setUseYahoo} ready={configured.yahoo} />
@@ -185,12 +253,16 @@ export function AutoResearch({
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between border-b px-4 py-3">
             <div>
-              <h2 className="text-sm font-semibold">仕入れ候補（利益が大きい順）</h2>
+              <h2 className="text-sm font-semibold">仕入れ候補と eBay の比較（利益が大きい順）</h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 仕入れ値は「商品代金＋国内送料」です。送料別で金額が分からない商品は、概算 {yen(data.estimatedShippingJpy)}{" "}
                 を足して計算しています（設定で変更できます）。必ずリンク先で実際の送料を確認してください。
                 <br />
-                キーワードが同じでも別の商品が混ざります。型番・セット内容が eBay の商品と同じか、必ずリンク先で確認してから保存してください。
+                {data.matchedEach
+                  ? `上位 ${data.matchedCount} 件は、商品ごとに eBay で同じ商品（JAN・型番）を探して価格を比べています。見つからない商品はキーワード全体の相場（信頼度「低」）です。`
+                  : "eBay の価格はキーワード全体の相場です（信頼度「低」）。"}
+                {data.aiChecked > 0 && ` AI 調査員が ${data.aiChecked} 件を二重チェックしました。`}
+                型番・セット内容が同じか、必ず「eBay で確認」から確かめてから仕入れてください。
               </p>
             </div>
             <span className="text-right text-xs text-muted-foreground">
@@ -211,9 +283,12 @@ export function AutoResearch({
                   <tr>
                     <th className="px-3 py-2 text-left font-medium">国内の商品</th>
                     <th className="px-3 py-2 text-right font-medium">仕入れ値（送料込み）</th>
+                    <th className="px-3 py-2 text-left font-medium">eBay の同じ商品</th>
+                    <th className="px-3 py-2 text-right font-medium">国際送料</th>
+                    <th className="px-3 py-2 text-right font-medium">手数料・経費</th>
+                    <th className="px-3 py-2 text-right font-medium">消費税還付</th>
                     <th className="px-3 py-2 text-right font-medium">純利益</th>
                     <th className="px-3 py-2 text-right font-medium">利益率</th>
-                    <th className="px-3 py-2 text-right font-medium">ROI</th>
                     <th className="px-3 py-2" />
                   </tr>
                 </thead>
@@ -350,8 +425,14 @@ function OfferRow({
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const p = o.result.profitJpy;
-  const canSave = data.ebay?.basisUsd != null;
-  const sample = data.ebay?.samples[0];
+  const m = o.match;
+  const canSave = m.basisUsd != null;
+  const sample = m.sample;
+  const r = o.result;
+  const feesJpy = r.ebayFeesJpy + r.payoneerFeeJpy + r.packagingJpy + r.dutyJpy;
+  const verifyUrl = m.query
+    ? `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(m.query)}&LH_Sold=1&LH_Complete=1`
+    : null;
 
   return (
     <tr className={cn(o.isTarget && "bg-positive/[0.04]")}>
@@ -380,7 +461,9 @@ function OfferRow({
               )}
               {!o.inStock && <Badge tone="negative">在庫切れ</Badge>}
               {o.isTarget && <Badge tone="positive">狙い目</Badge>}
+              {o.ai && <AiBadge v={o.ai} />}
             </div>
+            {o.ai && o.ai.reason && <p className="mt-1 max-w-[420px] text-[11px] text-muted-foreground">AI：{o.ai.reason}</p>}
           </div>
         </div>
       </td>
@@ -391,6 +474,51 @@ function OfferRow({
           {o.shippingEstimated && <span className="text-warning">（概算）</span>}
         </div>
       </td>
+      <td className="px-3 py-2.5 whitespace-nowrap">
+        {canSave ? (
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-1.5">
+              <span className="font-mono font-medium tabular-nums">{usd(m.basisUsd)}</span>
+              <span className="text-[11px] text-muted-foreground tabular-nums">≒ {yen(r.revenueJpy)}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <Badge tone={m.confidence === "high" ? "positive" : m.confidence === "mid" ? "accent" : "warning"}>
+                {MATCH_LABEL[m.method]}・信頼度{CONFIDENCE_LABEL[m.confidence]}
+              </Badge>
+              {m.count > 0 && <span className="text-[11px] text-muted-foreground">{m.count}件</span>}
+            </div>
+            <div className="flex gap-2 text-[11px]">
+              {sample?.url && (
+                <a href={sample.url} target="_blank" rel="noreferrer" className="text-accent hover:underline" title={sample.title}>
+                  出品を見る
+                </a>
+              )}
+              {verifyUrl && (
+                <a href={verifyUrl} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                  eBay で確認（Sold）
+                </a>
+              )}
+            </div>
+          </div>
+        ) : (
+          <span className="text-xs text-muted-foreground">見つかりません</span>
+        )}
+      </td>
+      <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap tabular-nums">
+        {canSave ? (r.shippingOutOfRange ? "表外" : yen(r.intlShippingJpy)) : "—"}
+      </td>
+      <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap tabular-nums">
+        {canSave ? (
+          <span title={`eBay手数料 ${yen(r.ebayFeesJpy)} / Payoneer ${yen(r.payoneerFeeJpy)} / 梱包 ${yen(r.packagingJpy)}${r.dutyJpy ? ` / 関税 ${yen(r.dutyJpy)}` : ""}`}>
+            {yen(feesJpy)}
+          </span>
+        ) : (
+          "—"
+        )}
+      </td>
+      <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap tabular-nums text-positive">
+        {canSave && r.taxRefundJpy ? `+${yen(r.taxRefundJpy)}` : "—"}
+      </td>
       <td
         className={cn(
           "px-3 py-2.5 text-right font-mono font-semibold whitespace-nowrap tabular-nums",
@@ -399,8 +527,7 @@ function OfferRow({
       >
         {canSave ? yen(p) : "—"}
       </td>
-      <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap tabular-nums">{canSave ? pctFmt(o.result.marginPct) : "—"}</td>
-      <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap tabular-nums">{canSave ? pctFmt(o.result.roiPct) : "—"}</td>
+      <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap tabular-nums">{canSave ? pctFmt(r.marginPct) : "—"}</td>
       <td className="px-3 py-2.5 text-right whitespace-nowrap">
         {saved ? (
           <span className="inline-flex items-center gap-1 text-xs text-positive">
@@ -425,14 +552,12 @@ function OfferRow({
                   sourcePriceJpy: o.priceJpy,
                   domesticShippingJpy: o.shippingUsedJpy,
                   inStock: o.inStock,
-                  ebayPriceUsd: data.ebay!.basisUsd!,
-                  ebayUrl: data.ebay
-                    ? `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(data.ebay.query)}`
-                    : null,
+                  ebayPriceUsd: m.basisUsd!,
+                  ebayUrl: sample?.url || (m.query ? `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(m.query)}` : null),
                   ebayImageUrl: sample?.imageUrl ?? null,
-                  competitorCount: data.ebay?.jpCompetitors ?? null,
+                  competitorCount: m.method === "keyword" ? (data.ebay?.jpCompetitors ?? null) : null,
                   weightG: data.weightG,
-                  memo: `自動リサーチ「${data.ebay?.query ?? ""}」eBay相場 ${data.ebay?.basisLabel} ${usd(data.ebay?.basisUsd)}${o.shippingEstimated ? `／国内送料は概算 ${yen(o.shippingUsedJpy)}（要確認）` : ""}`,
+                  memo: `自動リサーチ／eBay ${MATCH_LABEL[m.method]}${m.query ? `「${m.query}」` : ""} ${usd(m.basisUsd)}（${m.count}件・信頼度${CONFIDENCE_LABEL[m.confidence]}）${o.ai ? `／AI：${o.ai.reason}` : ""}${o.shippingEstimated ? `／国内送料は概算 ${yen(o.shippingUsedJpy)}（要確認）` : ""}`,
                 });
                 if (res.error) setError(res.error);
                 else onSaved();
@@ -446,4 +571,11 @@ function OfferRow({
       </td>
     </tr>
   );
+}
+
+function AiBadge({ v }: { v: AiVerdict }) {
+  if (v.verdict === "same") return <Badge tone="positive">AI：同じ商品</Badge>;
+  if (v.verdict === "different") return <Badge tone="negative">AI：別商品の可能性</Badge>;
+  if (v.verdict === "error") return <Badge tone="warning">AI：チェック失敗</Badge>;
+  return <Badge tone="warning">AI：判断できず</Badge>;
 }

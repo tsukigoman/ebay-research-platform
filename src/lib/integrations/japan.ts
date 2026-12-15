@@ -13,6 +13,8 @@ export type JapanOffer = {
   shippingJpy: number | null;
   /** 送料の状態（画面表示用）。例：送料別・条件付き送料無料 */
   shippingLabel?: string;
+  /** JAN コード（取れる場合のみ） */
+  jan?: string | null;
   url: string;
   imageUrl: string | null;
   inStock: boolean;
@@ -122,6 +124,7 @@ type YahooHit = {
   image?: { medium?: string; small?: string };
   condition?: string;
   shipping?: { code?: number; name?: string };
+  janCode?: string;
   seller?: { name?: string };
 };
 
@@ -134,6 +137,7 @@ export function parseYahoo(json: unknown): JapanOffer[] {
     // shipping.code: 1 = 設定なし（送料別）、2 = 送料無料、3 = 条件付き送料無料。送料の金額は API では取れない
     shippingJpy: h.shipping?.code === 2 ? 0 : null,
     shippingLabel: h.shipping?.code === 2 ? "送料無料" : h.shipping?.code === 3 ? "条件付き送料無料" : "送料別",
+    jan: h.janCode && /^\d{8,14}$/.test(h.janCode) ? h.janCode : null,
     url: h.url ?? "",
     imageUrl: h.image?.medium ?? h.image?.small ?? null,
     inStock: h.inStock !== false,

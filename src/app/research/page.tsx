@@ -16,6 +16,7 @@ async function Data() {
         ebay: !!(cred.ebayAppId && cred.ebayCertId),
         rakuten: !!(cred.rakutenAppId && cred.rakutenAccessKey && cred.rakutenReferer),
         yahoo: !!cred.yahooClientId,
+        anthropic: !!cred.anthropicApiKey,
         amazon: !!(cred.amazonCredentialId && cred.amazonCredentialSecret && cred.amazonPartnerTag),
       }}
     />
