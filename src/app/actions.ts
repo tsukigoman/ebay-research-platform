@@ -371,6 +371,7 @@ export async function saveResearchDefaults(fd: FormData): Promise<ActionResult> 
     .set({
       defaultWeightG: num(fd, "defaultWeightG", 500) || 500,
       defaultDomesticShippingJpy: Math.max(0, num(fd, "defaultDomesticShippingJpy", 600)),
+      excludeWords: (str(fd, "excludeWords") ?? "").slice(0, 500),
       aiVerifyModel: oneOf(
         str(fd, "aiVerifyModel"),
         ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] as const,

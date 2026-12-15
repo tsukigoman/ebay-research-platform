@@ -104,6 +104,10 @@ ALTER TABLE settings ADD COLUMN default_domestic_shipping_jpy REAL NOT NULL DEFA
   `
 ALTER TABLE settings ADD COLUMN ai_verify_model TEXT NOT NULL DEFAULT 'claude-opus-5-5';
 `,
+  // v7: 自動リサーチで除外するワード（オリパ・福袋・付属品など）
+  `
+ALTER TABLE settings ADD COLUMN exclude_words TEXT NOT NULL DEFAULT 'オリパ 福袋 くじ ガチャ スリーブ ローダー デッキシールド 空箱 ストレージ';
+`,
 ];
 
 function migrate(sqlite: SqliteDatabase) {

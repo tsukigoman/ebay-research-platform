@@ -24,6 +24,38 @@ export type JapanOffer = {
 
 type Fetch = typeof fetch;
 
+const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+/** API が返す「&amp;amp;」のような二重・三重にエスケープされた文字を元に戻す */
+export function decodeEntities(s: string): string {
+  let prev = "";
+  let cur = s;
+  for (let i = 0; i < 4 && cur !== prev; i++) {
+    prev = cur;
+    cur = cur.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+      if (e[0] === "#") {
+        const code = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+        return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCodePoint(code) : m;
+      }
+      return NAMED[e.toLowerCase()] ?? m;
+    });
+  }
+  return cur;
+}
+
+/** 除外ワード（スペース・読点区切り）のどれかを商品名に含むか */
+export function hasExcludedWord(title: string, words: string): boolean {
+  const t = normalizeForMatch(title).replace(/\s/g, "");
+  return normalizeForMatch(words)
+    .split(/[\s,、]+/)
+    .filter(Boolean)
+    .some((w) => t.includes(w));
+}
+
+/** トレカのシングルカードによくある「030/049」のようなカード番号を含むか */
+export function looksLikeSingleCard(title: string): boolean {
+  return /(?<!\d)\d{3}\/\d{3}(?!\d)/.test(title.normalize("NFKC"));
+}
+
 // テスト用に差し替え可能（通常は設定不要）
 const RAKUTEN_BASE = process.env.RAKUTEN_API_BASE ?? "https://openapi.rakuten.co.jp";
 const YAHOO_BASE = process.env.YAHOO_API_BASE ?? "https://shopping.yahooapis.jp";
@@ -53,7 +85,7 @@ export function parseRakuten(json: unknown): JapanOffer[] {
       const img = it.mediumImageUrls?.[0];
       return {
         platform: "rakuten" as const,
-        title: it.itemName!,
+        title: decodeEntities(it.itemName!),
         priceJpy: Number(it.itemPrice),
         // postageFlag: 0 = 送料込み、1 = 送料別
         shippingJpy: it.postageFlag === 0 ? 0 : null,
@@ -61,7 +93,7 @@ export function parseRakuten(json: unknown): JapanOffer[] {
         url: it.itemUrl ?? "",
         imageUrl: typeof img === "string" ? img : (img?.imageUrl ?? null),
         inStock: it.availability !== 0,
-        shop: it.shopName ?? null,
+        shop: it.shopName ? decodeEntities(it.shopName) : null,
         condition: "new" as const,
       };
     });
@@ -132,7 +164,7 @@ export function parseYahoo(json: unknown): JapanOffer[] {
   const hits = ((json as { hits?: YahooHit[] }).hits ?? []).filter((h) => h.name && h.price !== undefined);
   return hits.map((h) => ({
     platform: "yahoo" as const,
-    title: h.name!,
+    title: decodeEntities(h.name!),
     priceJpy: Number(h.price),
     // shipping.code: 1 = 設定なし（送料別）、2 = 送料無料、3 = 条件付き送料無料。送料の金額は API では取れない
     shippingJpy: h.shipping?.code === 2 ? 0 : null,
@@ -141,7 +173,7 @@ export function parseYahoo(json: unknown): JapanOffer[] {
     url: h.url ?? "",
     imageUrl: h.image?.medium ?? h.image?.small ?? null,
     inStock: h.inStock !== false,
-    shop: h.seller?.name ?? null,
+    shop: h.seller?.name ? decodeEntities(h.seller.name) : null,
     condition: h.condition === "used" ? ("used" as const) : ("new" as const),
   }));
 }

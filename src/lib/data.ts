@@ -25,6 +25,7 @@ export function getSettingsBundle(): SettingsBundle {
       ebayPriceBasis: s.ebayPriceBasis,
       defaultDomesticShippingJpy: s.defaultDomesticShippingJpy,
       aiVerifyModel: s.aiVerifyModel,
+      excludeWords: s.excludeWords,
       adRate: s.adRate,
       payoneerRate: s.payoneerRate,
       packagingJpy: s.packagingJpy,

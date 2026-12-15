@@ -4,7 +4,7 @@ import { getCredentials } from "./credentials";
 import { getSettingsBundle } from "./data";
 import { getEbayToken, quantile, searchEbay, type EbayListing } from "./integrations/ebay";
 import { getAmazonToken, searchAmazon } from "./integrations/amazon";
-import { matchesAllWords, searchRakuten, searchYahoo, type JapanOffer } from "./integrations/japan";
+import { hasExcludedWord, looksLikeSingleCard, matchesAllWords, searchRakuten, searchYahoo, type JapanOffer } from "./integrations/japan";
 import {
   extractModelNumbers,
   findJanInText,
@@ -39,6 +39,10 @@ export type ResearchInput = {
   matchEach?: boolean;
   /** AI（Claude）で本当に同じ商品か二重チェックする */
   aiVerify?: boolean;
+  /** 除外ワード（スペース区切り）。未指定なら設定の値 */
+  excludeWords?: string;
+  /** 「030/049」のようなカード番号付き（シングルカード）を除く */
+  excludeSingleCards?: boolean;
 };
 
 /** 1回のリサーチで1商品ずつ照合する上限（eBay API の回数を使いすぎないため） */
@@ -250,12 +254,15 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
     bundle.shippingServices.find((s) => s.id === settings.defaultShippingServiceId) ?? bundle.shippingServices[0];
   // 送料別で金額が分からない商品は、0円ではなく設定の概算送料を足して計算する
   const estShip = settings.defaultDomesticShippingJpy;
+  const excludeWords = input.excludeWords ?? settings.excludeWords;
   const shipOf = (o: JapanOffer) => o.shippingJpy ?? estShip;
   const kept = offers.filter(
     (o) =>
       o.priceJpy > 0 &&
       o.priceJpy + shipOf(o) >= minPriceJpy &&
       (!freeOnly || o.shippingJpy === 0) &&
+      !hasExcludedWord(o.title, excludeWords) &&
+      !(input.excludeSingleCards && looksLikeSingleCard(o.title)) &&
       (input.condition === "any" || o.condition === input.condition) &&
       (input.requireAllWords === false || matchesAllWords(o.title, jp)),
   );

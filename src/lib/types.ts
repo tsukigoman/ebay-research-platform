@@ -39,6 +39,8 @@ export type AppSettings = ProfitSettings & {
   defaultDomesticShippingJpy: number;
   /** AI 調査員に使う Claude のモデル */
   aiVerifyModel: string;
+  /** 自動リサーチで除外するワード（スペース区切り） */
+  excludeWords: string;
   /** インボイスなし仕入れの控除割合 (%) */
   nonInvoiceCreditRate: number;
   targetMinProfit: number;

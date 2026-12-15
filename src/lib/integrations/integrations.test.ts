@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { getEbayToken, parseEbaySearch, quantile, searchEbay } from "./ebay";
-import { matchesAllWords, parseRakuten, parseYahoo, searchRakuten, searchYahoo } from "./japan";
+import { decodeEntities, hasExcludedWord, looksLikeSingleCard, matchesAllWords, parseRakuten, parseYahoo, searchRakuten, searchYahoo } from "./japan";
 
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
@@ -165,5 +165,20 @@ describe("matchesAllWords", () => {
     expect(matchesAllWords("ポケモン カード スリーブ", "ポケモンカード")).toBe(true);
     expect(matchesAllWords("デッキシールド スリーブ", "ポケモンカード")).toBe(false);
     expect(matchesAllWords("ポケモンカード 151", "ポケモンカード 151 box")).toBe(false);
+  });
+});
+
+describe("title cleanup and exclusions", () => {
+  it("decodes double-escaped entities", () => {
+    expect(decodeEntities("ポケモンカードゲーム サン&amp;amp;ムーン")).toBe("ポケモンカードゲーム サン&ムーン");
+    expect(decodeEntities("A &lt;B&gt; &#12354; &#x3042;")).toBe("A <B> あ あ");
+    expect(parseYahoo({ hits: [{ name: "サン&amp;amp;ムーン", price: 1 }] })[0].title).toBe("サン&ムーン");
+  });
+  it("finds excluded words and single cards", () => {
+    expect(hasExcludedWord("ポケモンカード オリパ 1円 RR以上確定", "オリパ 福袋")).toBe(true);
+    expect(hasExcludedWord("【クリスマス 1円ｵﾘﾊﾟ】", "オリパ")).toBe(true);
+    expect(hasExcludedWord("ポケモンカード 151 BOX", "オリパ 福袋")).toBe(false);
+    expect(looksLikeSingleCard("ポケモンカードゲーム サン&ムーン 030/049 モグリュー (C)")).toBe(true);
+    expect(looksLikeSingleCard("ガンプラ HG 1/144 ガンダム")).toBe(false);
   });
 });
