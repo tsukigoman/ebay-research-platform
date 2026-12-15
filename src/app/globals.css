@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --background: oklch(0.985 0.002 247);
+  --foreground: oklch(0.21 0.034 265);
+  --card: oklch(1 0 0);
+  --muted: oklch(0.967 0.003 265);
+  --muted-foreground: oklch(0.551 0.027 264);
+  --border: oklch(0.928 0.006 265);
+  --accent: oklch(0.511 0.262 277);
+  --accent-foreground: oklch(0.98 0 0);
+  --positive: oklch(0.596 0.145 163);
+  --negative: oklch(0.586 0.222 17);
+  --warning: oklch(0.666 0.179 58);
+}
+
+.dark {
+  --background: oklch(0.141 0.005 286);
+  --foreground: oklch(0.967 0.001 286);
+  --card: oklch(0.18 0.006 286);
+  --muted: oklch(0.232 0.006 286);
+  --muted-foreground: oklch(0.705 0.015 286);
+  --border: oklch(0.274 0.006 286);
+  --accent: oklch(0.673 0.182 277);
+  --accent-foreground: oklch(0.141 0.005 286);
+  --positive: oklch(0.765 0.177 163);
+  --negative: oklch(0.712 0.194 13);
+  --warning: oklch(0.828 0.189 84);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-positive: var(--positive);
+  --color-negative: var(--negative);
+  --color-warning: var(--warning);
+  --font-sans: var(--font-geist-sans), "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

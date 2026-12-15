@@ -1,0 +1,125 @@
+import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+
+export const settings = sqliteTable("settings", {
+  id: integer("id").primaryKey(),
+  /** 計算用固定レート */
+  fxRate: real("fx_rate").notNull(),
+  /** 旧：為替バッファ（v3 以降は未使用） */
+  fxBuffer: real("fx_buffer").notNull(),
+  /** 実勢レート（フェーズ2で自動取得） */
+  marketRate: real("market_rate").notNull().default(150),
+  marketRateUpdatedAt: text("market_rate_updated_at"),
+  /** 固定レートを決めた（見直した）時点の実勢レート */
+  marketRateAtReview: real("market_rate_at_review").notNull().default(150),
+  /** 実勢 − この円数 を固定レートの目安にする */
+  fxMarginYen: real("fx_margin_yen").notNull().default(5),
+  /** 実勢がこの円数以上動いたら見直し */
+  fxReviewThresholdYen: real("fx_review_threshold_yen").notNull().default(5),
+  /** 前回の見直しからこの日数が過ぎたら見直し */
+  fxReviewDays: integer("fx_review_days").notNull().default(30),
+  salesTaxRate: real("sales_tax_rate").notNull().default(8),
+  nonInvoiceCreditRate: real("non_invoice_credit_rate").notNull().default(70),
+  /** 固定レートを最後に見直した日時 */
+  fxUpdatedAt: text("fx_updated_at"),
+  adRate: real("ad_rate").notNull(),
+  payoneerRate: real("payoneer_rate").notNull(),
+  packagingJpy: real("packaging_jpy").notNull(),
+  volumetricDivisor: real("volumetric_divisor").notNull(),
+  taxRefundEnabled: integer("tax_refund_enabled", { mode: "boolean" }).notNull(),
+  ddpEnabled: integer("ddp_enabled", { mode: "boolean" }).notNull(),
+  dutyRate: real("duty_rate").notNull(),
+  ddpFeeJpy: real("ddp_fee_jpy").notNull(),
+  targetMinProfit: real("target_min_profit").notNull(),
+  targetMinMargin: real("target_min_margin").notNull(),
+  defaultFeeProfileId: integer("default_fee_profile_id"),
+  defaultShippingServiceId: integer("default_shipping_service_id"),
+});
+
+export const feeProfiles = sqliteTable("fee_profiles", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull(),
+  fvfRate: real("fvf_rate").notNull(),
+  fixedFeeLowUsd: real("fixed_fee_low_usd").notNull(),
+  fixedFeeHighUsd: real("fixed_fee_high_usd").notNull(),
+  intlFeeRate: real("intl_fee_rate").notNull(),
+});
+
+export const shippingServices = sqliteTable("shipping_services", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  carrier: text("carrier").notNull(),
+  name: text("name").notNull(),
+  destination: text("destination").notNull().default("US"),
+  note: text("note"),
+});
+
+export const shippingRates = sqliteTable("shipping_rates", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  serviceId: integer("service_id").notNull(),
+  weightToG: real("weight_to_g").notNull(),
+  priceJpy: real("price_jpy").notNull(),
+});
+
+export const products = sqliteTable("products", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  title: text("title").notNull(),
+  condition: text("condition", { enum: ["new", "used"] }).notNull().default("new"),
+  feeProfileId: integer("fee_profile_id"),
+  shippingServiceId: integer("shipping_service_id"),
+  weightG: real("weight_g").notNull().default(0),
+  lengthCm: real("length_cm").notNull().default(0),
+  widthCm: real("width_cm").notNull().default(0),
+  heightCm: real("height_cm").notNull().default(0),
+  imageUrl: text("image_url"),
+  status: text("status", { enum: ["candidate", "listed", "excluded"] }).notNull().default("candidate"),
+  assignee: text("assignee"),
+  memo: text("memo"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const ebayListings = sqliteTable("ebay_listings", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  productId: integer("product_id").notNull(),
+  ebayItemId: text("ebay_item_id"),
+  url: text("url"),
+  imageUrl: text("image_url"),
+  priceUsd: real("price_usd").notNull(),
+  shippingUsd: real("shipping_usd").notNull().default(0),
+  competitorCount: integer("competitor_count"),
+  sold30d: integer("sold_30d"),
+  sold90d: integer("sold_90d"),
+  soldSource: text("sold_source", { enum: ["api", "terapeak", "manual"] }).default("manual"),
+  fetchedAt: text("fetched_at"),
+});
+
+export const sourceOffers = sqliteTable("source_offers", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  productId: integer("product_id").notNull(),
+  platform: text("platform", { enum: ["rakuten", "yahoo", "amazon", "mercari", "other"] }).notNull(),
+  url: text("url"),
+  priceJpy: real("price_jpy").notNull(),
+  domesticShippingJpy: real("domestic_shipping_jpy").notNull().default(0),
+  inStock: integer("in_stock", { mode: "boolean" }).notNull().default(true),
+  /** invoice=インボイス登録あり / none=登録なし（経過措置） / kobutsu=古物商特例 */
+  taxTreatment: text("tax_treatment", { enum: ["invoice", "none", "kobutsu"] }).notNull().default("invoice"),
+  fetchedAt: text("fetched_at"),
+});
+
+export const priceHistory = sqliteTable("price_history", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  sourceOfferId: integer("source_offer_id"),
+  ebayListingId: integer("ebay_listing_id"),
+  price: real("price").notNull(),
+  inStock: integer("in_stock", { mode: "boolean" }),
+  recordedAt: text("recorded_at").notNull(),
+});
+
+export const alerts = sqliteTable("alerts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  productId: integer("product_id").notNull(),
+  type: text("type", { enum: ["out_of_stock", "price_up", "unprofitable"] }).notNull(),
+  message: text("message").notNull(),
+  notifiedVia: text("notified_via"),
+  readAt: text("read_at"),
+  createdAt: text("created_at").notNull(),
+});

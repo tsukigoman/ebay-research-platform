@@ -1,0 +1,226 @@
+"use server";
+
+import { eq, inArray } from "drizzle-orm";
+import { refresh } from "next/cache";
+import { backupDatabase, db, schema } from "@/lib/db";
+
+// 個人のローカル運用（ログインなし）前提。クラウド公開・スタッフ追加時（フェーズ5）に認証チェックを追加すること。
+
+/** 数値入力（空欄は既定値、マイナスは 0 に丸める） */
+const num = (fd: FormData, k: string, d = 0) => {
+  const v = fd.get(k);
+  if (v === null || v === "") return d;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(0, n) : d;
+};
+const optNum = (fd: FormData, k: string) => {
+  const v = fd.get(k);
+  if (v === null || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(0, n) : null;
+};
+const str = (fd: FormData, k: string) => {
+  const v = fd.get(k);
+  return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
+};
+const bool = (fd: FormData, k: string) => fd.get(k) === "on" || fd.get(k) === "true";
+const oneOf = <T extends string>(v: string | null, opts: readonly T[], d: T): T =>
+  opts.includes(v as T) ? (v as T) : d;
+
+/** 入力エラーは throw せず返す（本番ビルドでは throw したメッセージが画面に届かないため） */
+export type ActionResult = { error?: string };
+
+export async function saveProduct(fd: FormData): Promise<ActionResult> {
+  const id = optNum(fd, "id");
+  const now = new Date().toISOString();
+  const title = str(fd, "title");
+  if (!title) return { error: "商品名を入力してください" };
+
+  const product = {
+    title,
+    condition: oneOf(str(fd, "condition"), ["new", "used"] as const, "new"),
+    status: oneOf(str(fd, "status"), ["candidate", "listed", "excluded"] as const, "candidate"),
+    feeProfileId: optNum(fd, "feeProfileId"),
+    shippingServiceId: optNum(fd, "shippingServiceId"),
+    weightG: num(fd, "weightG"),
+    lengthCm: num(fd, "lengthCm"),
+    widthCm: num(fd, "widthCm"),
+    heightCm: num(fd, "heightCm"),
+    imageUrl: str(fd, "imageUrl"),
+    assignee: str(fd, "assignee"),
+    memo: str(fd, "memo"),
+    updatedAt: now,
+  };
+  const listing = {
+    url: str(fd, "ebayUrl"),
+    imageUrl: str(fd, "ebayImageUrl"),
+    priceUsd: num(fd, "priceUsd"),
+    shippingUsd: num(fd, "shippingUsd"),
+    competitorCount: optNum(fd, "competitorCount"),
+    sold30d: optNum(fd, "sold30d"),
+    sold90d: optNum(fd, "sold90d"),
+    soldSource: "manual" as const,
+    fetchedAt: now,
+  };
+  const offer = {
+    platform: oneOf(str(fd, "platform"), ["rakuten", "yahoo", "amazon", "mercari", "other"] as const, "other"),
+    url: str(fd, "sourceUrl"),
+    priceJpy: num(fd, "sourcePriceJpy"),
+    domesticShippingJpy: num(fd, "domesticShippingJpy"),
+    inStock: bool(fd, "inStock"),
+    taxTreatment: oneOf(str(fd, "taxTreatment"), ["invoice", "none", "kobutsu"] as const, "invoice"),
+    fetchedAt: now,
+  };
+
+  db.transaction((tx) => {
+    if (id) {
+      tx.update(schema.products).set(product).where(eq(schema.products.id, id)).run();
+      const l = tx.select().from(schema.ebayListings).where(eq(schema.ebayListings.productId, id)).get();
+      if (l) tx.update(schema.ebayListings).set(listing).where(eq(schema.ebayListings.id, l.id)).run();
+      else tx.insert(schema.ebayListings).values({ ...listing, productId: id }).run();
+      const o = tx.select().from(schema.sourceOffers).where(eq(schema.sourceOffers.productId, id)).get();
+      if (o) tx.update(schema.sourceOffers).set(offer).where(eq(schema.sourceOffers.id, o.id)).run();
+      else tx.insert(schema.sourceOffers).values({ ...offer, productId: id }).run();
+    } else {
+      const res = tx.insert(schema.products).values({ ...product, createdAt: now }).run();
+      const pid = Number(res.lastInsertRowid);
+      tx.insert(schema.ebayListings).values({ ...listing, productId: pid }).run();
+      tx.insert(schema.sourceOffers).values({ ...offer, productId: pid }).run();
+    }
+  });
+  refresh();
+  return {};
+}
+
+export async function deleteProduct(id: number) {
+  db.transaction((tx) => {
+    const offerIds = tx
+      .select({ id: schema.sourceOffers.id })
+      .from(schema.sourceOffers)
+      .where(eq(schema.sourceOffers.productId, id))
+      .all()
+      .map((o) => o.id);
+    const listingIds = tx
+      .select({ id: schema.ebayListings.id })
+      .from(schema.ebayListings)
+      .where(eq(schema.ebayListings.productId, id))
+      .all()
+      .map((l) => l.id);
+    if (offerIds.length) tx.delete(schema.priceHistory).where(inArray(schema.priceHistory.sourceOfferId, offerIds)).run();
+    if (listingIds.length)
+      tx.delete(schema.priceHistory).where(inArray(schema.priceHistory.ebayListingId, listingIds)).run();
+    tx.delete(schema.alerts).where(eq(schema.alerts.productId, id)).run();
+    tx.delete(schema.ebayListings).where(eq(schema.ebayListings.productId, id)).run();
+    tx.delete(schema.sourceOffers).where(eq(schema.sourceOffers.productId, id)).run();
+    tx.delete(schema.products).where(eq(schema.products.id, id)).run();
+  });
+  refresh();
+}
+
+export async function setProductStatus(id: number, status: "candidate" | "listed" | "excluded") {
+  db.update(schema.products)
+    .set({ status, updatedAt: new Date().toISOString() })
+    .where(eq(schema.products.id, id))
+    .run();
+  refresh();
+}
+
+export async function saveSettings(fd: FormData): Promise<ActionResult> {
+  const current = db.select().from(schema.settings).where(eq(schema.settings.id, 1)).get()!;
+  const fxRate = num(fd, "fxRate", current.fxRate);
+  const marketRate = num(fd, "marketRate", current.marketRate);
+  if (fxRate <= 0 || marketRate <= 0) return { error: "為替レートを入力してください" };
+  const now = new Date().toISOString();
+  // 固定レートを変えた or 「見直し済み」にチェック → 見直し日と、その時点の実勢を記録
+  const reviewed = fxRate !== current.fxRate || bool(fd, "fxReviewed");
+  db.update(schema.settings)
+    .set({
+      fxRate,
+      fxUpdatedAt: reviewed ? now : current.fxUpdatedAt,
+      marketRate,
+      marketRateUpdatedAt: marketRate !== current.marketRate ? now : current.marketRateUpdatedAt,
+      marketRateAtReview: reviewed ? marketRate : current.marketRateAtReview,
+      fxMarginYen: num(fd, "fxMarginYen", 5),
+      fxReviewThresholdYen: num(fd, "fxReviewThresholdYen", 5) || 5,
+      fxReviewDays: Math.round(num(fd, "fxReviewDays", 30)) || 30,
+      salesTaxRate: num(fd, "salesTaxRate"),
+      nonInvoiceCreditRate: Math.min(100, num(fd, "nonInvoiceCreditRate")),
+      adRate: num(fd, "adRate"),
+      payoneerRate: num(fd, "payoneerRate"),
+      packagingJpy: num(fd, "packagingJpy"),
+      volumetricDivisor: num(fd, "volumetricDivisor", 5000) || 5000,
+      taxRefundEnabled: bool(fd, "taxRefundEnabled"),
+      ddpEnabled: bool(fd, "ddpEnabled"),
+      dutyRate: num(fd, "dutyRate"),
+      ddpFeeJpy: num(fd, "ddpFeeJpy"),
+      targetMinProfit: num(fd, "targetMinProfit"),
+      targetMinMargin: num(fd, "targetMinMargin"),
+      defaultFeeProfileId: optNum(fd, "defaultFeeProfileId"),
+      defaultShippingServiceId: optNum(fd, "defaultShippingServiceId"),
+    })
+    .where(eq(schema.settings.id, 1))
+    .run();
+  refresh();
+  return {};
+}
+
+export async function saveFeeProfile(fd: FormData) {
+  const id = optNum(fd, "id");
+  const values = {
+    name: str(fd, "name") ?? "名称未設定",
+    fvfRate: num(fd, "fvfRate"),
+    fixedFeeLowUsd: num(fd, "fixedFeeLowUsd"),
+    fixedFeeHighUsd: num(fd, "fixedFeeHighUsd"),
+    intlFeeRate: num(fd, "intlFeeRate"),
+  };
+  if (id) db.update(schema.feeProfiles).set(values).where(eq(schema.feeProfiles.id, id)).run();
+  else db.insert(schema.feeProfiles).values(values).run();
+  refresh();
+}
+
+export async function deleteFeeProfile(id: number) {
+  const count = db.select().from(schema.feeProfiles).all().length;
+  if (count <= 1) return; // 最低1つは残す
+  db.delete(schema.feeProfiles).where(eq(schema.feeProfiles.id, id)).run();
+  refresh();
+}
+
+/** 送料サービスと料金表をまとめて保存。tiers は "重量g,料金円" を1行ずつ */
+export async function saveShippingService(fd: FormData) {
+  const id = optNum(fd, "id");
+  const values = {
+    carrier: str(fd, "carrier") ?? "未設定",
+    name: str(fd, "name") ?? "未設定",
+    destination: str(fd, "destination") ?? "US",
+    note: str(fd, "note"),
+  };
+  const tiers = String(fd.get("tiers") ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.split(/[,\t\s]+/).map(Number))
+    .filter(([w, p]) => Number.isFinite(w) && Number.isFinite(p) && w > 0 && p >= 0);
+
+  db.transaction((tx) => {
+    let sid = id;
+    if (sid) tx.update(schema.shippingServices).set(values).where(eq(schema.shippingServices.id, sid)).run();
+    else sid = Number(tx.insert(schema.shippingServices).values(values).run().lastInsertRowid);
+    tx.delete(schema.shippingRates).where(eq(schema.shippingRates.serviceId, sid)).run();
+    for (const [w, p] of tiers)
+      tx.insert(schema.shippingRates).values({ serviceId: sid, weightToG: w, priceJpy: p }).run();
+  });
+  refresh();
+}
+
+export async function deleteShippingService(id: number) {
+  const count = db.select().from(schema.shippingServices).all().length;
+  if (count <= 1) return; // 最低1つは残す
+  db.transaction((tx) => {
+    tx.delete(schema.shippingRates).where(eq(schema.shippingRates.serviceId, id)).run();
+    tx.delete(schema.shippingServices).where(eq(schema.shippingServices.id, id)).run();
+  });
+  refresh();
+}
+
+/** DB のバックアップを data/backups に作成し、保存先パスを返す */
+export async function createBackup(): Promise<string> {
+  return backupDatabase();
+}
