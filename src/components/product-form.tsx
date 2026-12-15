@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { saveProduct } from "@/app/actions";
+import { lookupAmazonUrl, saveProduct } from "@/app/actions";
 import { ProfitBreakdown, ProfitSummary } from "@/components/profit-breakdown";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
@@ -126,6 +126,28 @@ export function ProductForm({
   const [f, setF] = useState<FormState>(initial);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [amazonMsg, setAmazonMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [amazonPending, startAmazon] = useTransition();
+  const isAmazon = /(^|\.)amazon\.(co\.jp|com|jp)\/|amzn\.(to|asia)\//i.test(f.sourceUrl);
+  const fetchAmazon = () =>
+    startAmazon(async () => {
+      const r = await lookupAmazonUrl(f.sourceUrl);
+      if (r.ok) {
+        setF((p) => ({
+          ...p,
+          platform: "amazon",
+          sourceUrl: r.url,
+          title: p.title || r.title,
+          sourcePriceJpy: String(r.priceJpy),
+          inStock: r.inStock,
+          imageUrl: p.imageUrl || (r.imageUrl ?? ""),
+        }));
+        setAmazonMsg({ ok: true, text: `Amazon から取得しました（ASIN ${r.asin}）` });
+      } else {
+        if (r.url) setF((p) => ({ ...p, platform: "amazon", sourceUrl: r.url! }));
+        setAmazonMsg({ ok: false, text: r.message });
+      }
+    });
   const set = <K extends keyof FormState>(k: K) =>
     (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
       setF((prev) => ({ ...prev, [k]: e.target.value }));
@@ -265,7 +287,31 @@ export function ProductForm({
           </Select>
         </Field>
         <Field label="仕入れ先URL">
-          <Input name="sourceUrl" value={f.sourceUrl} onChange={set("sourceUrl")} placeholder="https://item.rakuten.co.jp/..." />
+          <Input
+            name="sourceUrl"
+            value={f.sourceUrl}
+            onChange={(e) => {
+              const v = e.target.value;
+              setAmazonMsg(null);
+              // Amazon の URL を貼ったら仕入れ先を Amazon に切り替える
+              setF((p) => ({
+                ...p,
+                sourceUrl: v,
+                platform: /(^|\.)amazon\.(co\.jp|com|jp)\/|amzn\.(to|asia)\//i.test(v) ? "amazon" : p.platform,
+              }));
+            }}
+            placeholder="https://item.rakuten.co.jp/... / https://www.amazon.co.jp/dp/..."
+          />
+          {isAmazon && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" variant="outline" disabled={amazonPending} onClick={fetchAmazon}>
+                {amazonPending ? "取得中…" : "Amazon の価格を取得"}
+              </Button>
+              {amazonMsg && (
+                <span className={`text-[11px] ${amazonMsg.ok ? "text-positive" : "text-muted-foreground"}`}>{amazonMsg.text}</span>
+              )}
+            </div>
+          )}
         </Field>
         <label className="flex items-center gap-2 text-sm">
           <input

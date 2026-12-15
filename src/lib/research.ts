@@ -2,6 +2,7 @@ import "server-only";
 import { getCredentials } from "./credentials";
 import { getSettingsBundle } from "./data";
 import { getEbayToken, quantile, searchEbay, type EbayListing } from "./integrations/ebay";
+import { getAmazonToken, searchAmazon } from "./integrations/amazon";
 import { matchesAllWords, searchRakuten, searchYahoo, type JapanOffer } from "./integrations/japan";
 import { calculateProfit, isTarget, type ProfitResult } from "./profit";
 
@@ -13,6 +14,8 @@ export type ResearchInput = {
   condition: "new" | "used" | "any";
   useRakuten: boolean;
   useYahoo: boolean;
+  /** Amazon（Creators API。売上条件を満たしたアソシエイトのみ） */
+  useAmazon?: boolean;
   weightG: number;
   /** eBay 相場の手入力（USD・送料込み）。入っていれば API の値より優先する */
   manualEbayUsd?: number;
@@ -148,6 +151,27 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
         );
       } catch (e) {
         errors.push(e instanceof Error ? e.message : "Yahoo! の検索に失敗しました");
+      }
+    }
+  }
+
+  if (input.useAmazon && jp) {
+    if (!c.amazonCredentialId || !c.amazonCredentialSecret || !c.amazonPartnerTag) {
+      errors.push("Amazon の API キーが未設定です（Credential ID・Secret・トラッキングID の3つが必要です）");
+    } else {
+      try {
+        const token = await getAmazonToken(c.amazonCredentialId, c.amazonCredentialSecret);
+        offers.push(
+          ...(await searchAmazon({
+            token,
+            partnerTag: c.amazonPartnerTag,
+            keyword: jp,
+            condition: input.condition,
+            minPriceJpy,
+          })),
+        );
+      } catch (e) {
+        errors.push(e instanceof Error ? e.message : "Amazon の検索に失敗しました");
       }
     }
   }

@@ -216,7 +216,18 @@ const API_GROUPS = [
     guide: "https://e.developer.yahoo.co.jp/dashboard/",
     fields: [{ key: "yahooClientId", label: "Client ID（アプリケーションID）", secret: true }],
   },
-];
+  {
+    id: "amazon" as const,
+    title: "Amazon.co.jp（仕入れ値の取得）",
+    guide: "https://affiliate.amazon.co.jp/",
+    note: "Amazon の公式 API（Creators API）は、アソシエイトで「直近30日に売上10件以上」の人だけが使えます。条件を満たすまでは空欄のままで大丈夫です（商品URLを貼れば ASIN の読み取りはできます）。売上が30日続けて条件を下回ると一時停止されます。",
+    fields: [
+      { key: "amazonCredentialId", label: "Credential ID", secret: true },
+      { key: "amazonCredentialSecret", label: "Credential Secret", secret: true },
+      { key: "amazonPartnerTag", label: "トラッキングID（例: xxxx-22）", secret: false },
+    ],
+  },
+] as { id: "ebay" | "rakuten" | "yahoo" | "amazon"; title: string; guide: string; note?: string; fields: { key: string; label: string; secret: boolean }[] }[];
 
 function ApiKeys({ status, settings }: { status: Record<string, string | null>; settings: AppSettings }) {
   const [pending, start] = useTransition();
@@ -246,7 +257,7 @@ function ApiKeys({ status, settings }: { status: Record<string, string | null>; 
               </div>
             }
           />
-          <div className="grid gap-4 p-5 md:grid-cols-3">
+          <div className="grid gap-4 p-5 md:grid-cols-2">
             {API_GROUPS.map((g) => {
               const t = tests[g.id];
               return (
@@ -257,6 +268,7 @@ function ApiKeys({ status, settings }: { status: Record<string, string | null>; 
                       管理画面
                     </a>
                   </div>
+                  {g.note && <p className="text-[11px] leading-relaxed text-muted-foreground">{g.note}</p>}
                   {g.fields.map((f) => (
                     <Field
                       key={f.key}
@@ -267,7 +279,7 @@ function ApiKeys({ status, settings }: { status: Record<string, string | null>; 
                         name={f.key}
                         type={f.secret ? "password" : "text"}
                         autoComplete="off"
-                        placeholder={f.key === "rakutenReferer" ? "https://..." : ""}
+                        placeholder={f.key === "rakutenReferer" ? "https://..." : f.key === "amazonPartnerTag" ? "xxxx-22" : ""}
                       />
                       {status[f.key] && (
                         <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">

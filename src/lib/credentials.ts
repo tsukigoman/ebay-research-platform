@@ -9,12 +9,15 @@ export const CREDENTIAL_KEYS = [
   "rakutenAccessKey",
   "rakutenReferer",
   "yahooClientId",
+  "amazonCredentialId",
+  "amazonCredentialSecret",
+  "amazonPartnerTag",
 ] as const;
 export type CredentialKey = (typeof CREDENTIAL_KEYS)[number];
 export type Credentials = Partial<Record<CredentialKey, string>>;
 
 /** 秘密でない（伏せ字にしない）項目 */
-const PUBLIC_KEYS: CredentialKey[] = ["rakutenReferer"];
+const PUBLIC_KEYS: CredentialKey[] = ["rakutenReferer", "amazonPartnerTag"];
 
 export function getCredentials(): Credentials {
   const rows = db.select().from(schema.apiCredentials).all();

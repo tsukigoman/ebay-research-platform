@@ -17,13 +17,14 @@ export function AutoResearch({
   configured,
 }: {
   settings: AppSettings;
-  configured: { ebay: boolean; rakuten: boolean; yahoo: boolean };
+  configured: { ebay: boolean; rakuten: boolean; yahoo: boolean; amazon: boolean };
 }) {
   const [jp, setJp] = useState("");
   const [en, setEn] = useState("");
   const [condition, setCondition] = useState<"new" | "used" | "any">("new");
   const [useRakuten, setUseRakuten] = useState(configured.rakuten);
   const [useYahoo, setUseYahoo] = useState(configured.yahoo);
+  const [useAmazon, setUseAmazon] = useState(configured.amazon);
   const [weight, setWeight] = useState(String(settings.defaultWeightG));
   const [manualUsd, setManualUsd] = useState("");
   const [minPrice, setMinPrice] = useState("");
@@ -31,7 +32,7 @@ export function AutoResearch({
   const [data, setData] = useState<ResearchResponse | null>(null);
   const [pending, start] = useTransition();
   const [saved, setSaved] = useState<Set<string>>(new Set());
-  const nothingConfigured = !configured.ebay && !configured.rakuten && !configured.yahoo;
+  const nothingConfigured = !configured.ebay && !configured.rakuten && !configured.yahoo && !configured.amazon;
 
   const run = () =>
     start(async () => {
@@ -43,6 +44,7 @@ export function AutoResearch({
           condition,
           useRakuten,
           useYahoo,
+          useAmazon,
           weightG: Number(weight) || settings.defaultWeightG,
           manualEbayUsd: Number(manualUsd) || undefined,
           minPriceJpy: Number(minPrice) || undefined,
@@ -127,6 +129,17 @@ export function AutoResearch({
             <span className="text-xs text-muted-foreground">仕入れ先：</span>
             <SourceToggle label="楽天市場" checked={useRakuten} onChange={setUseRakuten} ready={configured.rakuten} />
             <SourceToggle label="Yahoo!ショッピング" checked={useYahoo} onChange={setUseYahoo} ready={configured.yahoo} />
+            <SourceToggle label="Amazon" checked={useAmazon} onChange={setUseAmazon} ready={configured.amazon} />
+            {jp.trim() && (
+              <a
+                href={`https://www.amazon.co.jp/s?k=${encodeURIComponent(jp.trim())}`}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-1 text-xs text-accent hover:underline"
+              >
+                Amazon で同じキーワードを見る <ExternalLink className="size-3" />
+              </a>
+            )}
             <span className="text-xs text-muted-foreground">
               eBay：{configured.ebay ? "接続設定済み" : "未設定"}・相場は出品中の価格の「
               {settings.ebayPriceBasis === "median" ? "中央値" : "安い方から25%"}」で計算
@@ -134,6 +147,11 @@ export function AutoResearch({
             {!configured.rakuten && (
               <span className="w-full text-[11px] text-muted-foreground">
                 楽天は 2026年11月9日から開発者の管理画面が停止中で、新しい API キーを発行できません（再開時期は未定）。再開したら設定画面から追加できます。
+              </span>
+            )}
+            {!configured.amazon && (
+              <span className="w-full text-[11px] text-muted-foreground">
+                Amazon の公式 API は、アソシエイトで直近30日に売上10件以上になると使えます。それまでは「Amazon で同じキーワードを見る」で確認し、気になる商品は「保存した商品」から URL を貼って登録してください。
               </span>
             )}
           </div>
@@ -336,7 +354,7 @@ function OfferRow({
               {o.title}
             </a>
             <div className="mt-1 flex flex-wrap gap-1">
-              <Badge tone="accent">{o.platform === "rakuten" ? "楽天" : "Yahoo!"}</Badge>
+              <Badge tone="accent">{o.platform === "rakuten" ? "楽天" : o.platform === "amazon" ? "Amazon" : "Yahoo!"}</Badge>
               {o.shop && <Badge>{o.shop}</Badge>}
               {o.condition === "used" && <Badge>中古</Badge>}
               {o.shippingJpy === null && <Badge tone="warning">国内送料別（未計算）</Badge>}
