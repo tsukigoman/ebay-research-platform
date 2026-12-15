@@ -25,6 +25,7 @@ export function AutoResearch({
   const [useRakuten, setUseRakuten] = useState(configured.rakuten);
   const [useYahoo, setUseYahoo] = useState(configured.yahoo);
   const [weight, setWeight] = useState(String(settings.defaultWeightG));
+  const [manualUsd, setManualUsd] = useState("");
   const [data, setData] = useState<ResearchResponse | null>(null);
   const [pending, start] = useTransition();
   const [saved, setSaved] = useState<Set<string>>(new Set());
@@ -41,6 +42,7 @@ export function AutoResearch({
           useRakuten,
           useYahoo,
           weightG: Number(weight) || settings.defaultWeightG,
+          manualEbayUsd: Number(manualUsd) || undefined,
         }),
       );
     });
@@ -90,7 +92,18 @@ export function AutoResearch({
               {pending ? "調べています…" : "リサーチ開始"}
             </Button>
           </div>
-          <div className="flex flex-wrap items-center gap-4 text-sm md:col-span-5">
+          <Field
+            label="eBay 相場（手入力・USD・送料込み）"
+            hint={
+              configured.ebay
+                ? "任意。入れると自動取得した相場の代わりにこの価格で計算します"
+                : "eBay の API が使えるまでは、eBay で調べた価格をここに入れて計算できます"
+            }
+            className="md:col-span-2"
+          >
+            <Input type="number" step="0.01" value={manualUsd} onChange={(e) => setManualUsd(e.target.value)} placeholder="例: 95" />
+          </Field>
+          <div className="flex flex-wrap items-center gap-4 text-sm md:col-span-3 md:pt-6">
             <span className="text-xs text-muted-foreground">仕入れ先：</span>
             <SourceToggle label="楽天市場" checked={useRakuten} onChange={setUseRakuten} ready={configured.rakuten} />
             <SourceToggle label="Yahoo!ショッピング" checked={useYahoo} onChange={setUseYahoo} ready={configured.yahoo} />
@@ -98,6 +111,11 @@ export function AutoResearch({
               eBay：{configured.ebay ? "接続設定済み" : "未設定"}・相場は出品中の価格の「
               {settings.ebayPriceBasis === "median" ? "中央値" : "安い方から25%"}」で計算
             </span>
+            {!configured.rakuten && (
+              <span className="w-full text-[11px] text-muted-foreground">
+                楽天は 2026年11月9日から開発者の管理画面が停止中で、新しい API キーを発行できません（再開時期は未定）。再開したら設定画面から追加できます。
+              </span>
+            )}
           </div>
         </form>
       </Card>

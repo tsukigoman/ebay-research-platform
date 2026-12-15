@@ -93,7 +93,7 @@ function rakutenError(json: unknown): string {
     errors?: { errorMessage?: string };
   };
   const msg = j.errors?.errorMessage ?? j.error_description ?? j.error ?? "不明なエラー";
-  if (msg.includes("REFERRER") || msg.includes("REFERER"))
+  if (msg.includes("REFERRER") || msg.includes("REFERER") || msg.toLowerCase().includes("authentication"))
     return `${msg}（楽天のアプリ設定の「許可されたWebサイト」と、この画面の「楽天に登録したサイトURL」を一致させてください）`;
   return msg;
 }

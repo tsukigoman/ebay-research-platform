@@ -14,6 +14,8 @@ export type ResearchInput = {
   useRakuten: boolean;
   useYahoo: boolean;
   weightG: number;
+  /** eBay 相場の手入力（USD・送料込み）。入っていれば API の値より優先する */
+  manualEbayUsd?: number;
 };
 
 export type EbayMarket = {
@@ -52,8 +54,12 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
 
   // ---- eBay 相場 ----
   let ebay: EbayMarket | null = null;
+  const manual = input.manualEbayUsd && input.manualEbayUsd > 0 ? input.manualEbayUsd : null;
   if (!c.ebayAppId || !c.ebayCertId) {
-    errors.push("eBay の API キーが未設定です（設定画面の「API キー」から登録してください）");
+    if (!manual)
+      errors.push(
+        "eBay の API キーが未設定のため、eBay 相場の自動取得をスキップしました。「eBay 相場（手入力）」に価格を入れると利益を計算できます",
+      );
   } else if (en) {
     try {
       const token = await getEbayToken(c.ebayAppId, c.ebayCertId);
@@ -81,6 +87,23 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
     } catch (e) {
       errors.push(e instanceof Error ? e.message : "eBay の検索に失敗しました");
     }
+  }
+
+  if (manual) {
+    ebay = {
+      ...(ebay ?? {
+        query: en,
+        p25: null,
+        median: null,
+        min: null,
+        max: null,
+        total: 0,
+        jpCompetitors: null,
+        samples: [],
+      }),
+      basisUsd: manual,
+      basisLabel: "手入力",
+    };
   }
 
   // ---- 国内の仕入れ先 ----
