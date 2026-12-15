@@ -1,0 +1,77 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useTheme } from "next-themes";
+import { useSyncExternalStore } from "react";
+import { Bell, Calculator, LayoutList, Monitor, Moon, Settings, Sun } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+const NAV = [
+  { href: "/", label: "リサーチ一覧", icon: LayoutList },
+  { href: "/simulator", label: "利益シミュレーター", icon: Calculator },
+  { href: "/alerts", label: "監視・アラート", icon: Bell },
+  { href: "/settings", label: "送料・手数料設定", icon: Settings },
+];
+
+const subscribe = () => () => {};
+
+export function Sidebar() {
+  const pathname = usePathname();
+  const { theme, setTheme } = useTheme();
+  const mounted = useSyncExternalStore(subscribe, () => true, () => false);
+
+  return (
+    <aside className="flex w-56 shrink-0 flex-col border-r bg-card/60">
+      <div className="flex h-14 items-center gap-2 border-b px-4">
+        <div className="grid size-7 place-items-center rounded-md bg-accent text-xs font-bold text-accent-foreground">
+          eR
+        </div>
+        <div className="leading-tight">
+          <div className="text-sm font-semibold">eBay リサーチ</div>
+          <div className="text-[10px] text-muted-foreground">無在庫・利益計算</div>
+        </div>
+      </div>
+      <nav className="flex flex-1 flex-col gap-0.5 p-2">
+        {NAV.map(({ href, label, icon: Icon }) => {
+          const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+          return (
+            <Link
+              key={href}
+              href={href}
+              className={cn(
+                "flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition",
+                active ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+              )}
+            >
+              <Icon className="size-4" />
+              {label}
+            </Link>
+          );
+        })}
+      </nav>
+      <div className="flex items-center gap-1 border-t p-2">
+        {(
+          [
+            ["light", Sun, "ライト"],
+            ["dark", Moon, "ダーク"],
+            ["system", Monitor, "システム"],
+          ] as const
+        ).map(([value, Icon, label]) => (
+          <button
+            key={value}
+            onClick={() => setTheme(value)}
+            aria-label={label}
+            title={label}
+            className={cn(
+              "grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted",
+              mounted && theme === value && "bg-muted text-foreground",
+            )}
+          >
+            <Icon className="size-4" />
+          </button>
+        ))}
+      </div>
+    </aside>
+  );
+}

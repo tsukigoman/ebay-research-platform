@@ -1,0 +1,106 @@
+import "server-only";
+import Database from "better-sqlite3";
+import { drizzle } from "drizzle-orm/better-sqlite3";
+import fs from "node:fs";
+import path from "node:path";
+import * as schema from "./schema";
+
+const DDL = `
+CREATE TABLE IF NOT EXISTS settings (
+  id INTEGER PRIMARY KEY,
+  fx_rate REAL NOT NULL, fx_buffer REAL NOT NULL, fx_updated_at TEXT,
+  ad_rate REAL NOT NULL, payoneer_rate REAL NOT NULL, packaging_jpy REAL NOT NULL,
+  volumetric_divisor REAL NOT NULL,
+  tax_refund_enabled INTEGER NOT NULL, ddp_enabled INTEGER NOT NULL,
+  duty_rate REAL NOT NULL, ddp_fee_jpy REAL NOT NULL,
+  target_min_profit REAL NOT NULL, target_min_margin REAL NOT NULL,
+  default_fee_profile_id INTEGER, default_shipping_service_id INTEGER
+);
+CREATE TABLE IF NOT EXISTS fee_profiles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+  fvf_rate REAL NOT NULL, fixed_fee_low_usd REAL NOT NULL, fixed_fee_high_usd REAL NOT NULL,
+  intl_fee_rate REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS shipping_services (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, carrier TEXT NOT NULL, name TEXT NOT NULL,
+  destination TEXT NOT NULL DEFAULT 'US', note TEXT
+);
+CREATE TABLE IF NOT EXISTS shipping_rates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, service_id INTEGER NOT NULL,
+  weight_to_g REAL NOT NULL, price_jpy REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS products (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+  condition TEXT NOT NULL DEFAULT 'new', fee_profile_id INTEGER, shipping_service_id INTEGER,
+  weight_g REAL NOT NULL DEFAULT 0, length_cm REAL NOT NULL DEFAULT 0,
+  width_cm REAL NOT NULL DEFAULT 0, height_cm REAL NOT NULL DEFAULT 0,
+  image_url TEXT, status TEXT NOT NULL DEFAULT 'candidate', assignee TEXT, memo TEXT,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ebay_listings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL, ebay_item_id TEXT,
+  url TEXT, image_url TEXT, price_usd REAL NOT NULL, shipping_usd REAL NOT NULL DEFAULT 0,
+  competitor_count INTEGER, sold_30d INTEGER, sold_90d INTEGER,
+  sold_source TEXT DEFAULT 'manual', fetched_at TEXT
+);
+CREATE TABLE IF NOT EXISTS source_offers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL, platform TEXT NOT NULL,
+  url TEXT, price_jpy REAL NOT NULL, domestic_shipping_jpy REAL NOT NULL DEFAULT 0,
+  in_stock INTEGER NOT NULL DEFAULT 1, fetched_at TEXT
+);
+CREATE TABLE IF NOT EXISTS price_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, source_offer_id INTEGER, ebay_listing_id INTEGER,
+  price REAL NOT NULL, in_stock INTEGER, recorded_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS alerts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL, type TEXT NOT NULL,
+  message TEXT NOT NULL, notified_via TEXT, read_at TEXT, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ebay_product ON ebay_listings(product_id);
+CREATE INDEX IF NOT EXISTS idx_source_product ON source_offers(product_id);
+CREATE INDEX IF NOT EXISTS idx_rates_service ON shipping_rates(service_id);
+`;
+
+function seed(sqlite: Database.Database) {
+  const has = sqlite.prepare("SELECT COUNT(*) AS c FROM settings").get() as { c: number };
+  if (has.c > 0) return;
+  const tx = sqlite.transaction(() => {
+    const fee = sqlite
+      .prepare(
+        "INSERT INTO fee_profiles (name, fvf_rate, fixed_fee_low_usd, fixed_fee_high_usd, intl_fee_rate) VALUES (?,?,?,?,?)",
+      )
+      .run("標準カテゴリ（要確認）", 13.6, 0.3, 0.4, 1.35);
+    // ※料金はサンプル値です。必ず契約中の最新料金表に更新してください。
+    const svc = sqlite
+      .prepare("INSERT INTO shipping_services (carrier, name, destination, note) VALUES (?,?,?,?)");
+    const rate = sqlite.prepare("INSERT INTO shipping_rates (service_id, weight_to_g, price_jpy) VALUES (?,?,?)");
+    const sp = svc.run("SpeedPAK", "SpeedPAK Economy", "US", "サンプル料金（要更新）").lastInsertRowid;
+    for (const [w, p] of [[100, 1500], [250, 1900], [500, 2600], [750, 3300], [1000, 4000], [1500, 5300], [2000, 6600]])
+      rate.run(sp, w, p);
+    const el = svc.run("eLogi", "eLogi（FedEx）", "US", "サンプル料金（要更新）").lastInsertRowid;
+    for (const [w, p] of [[500, 2900], [1000, 3800], [1500, 4700], [2000, 5600]]) rate.run(el, w, p);
+    sqlite
+      .prepare(
+        `INSERT INTO settings (id, fx_rate, fx_buffer, fx_updated_at, ad_rate, payoneer_rate, packaging_jpy,
+          volumetric_divisor, tax_refund_enabled, ddp_enabled, duty_rate, ddp_fee_jpy,
+          target_min_profit, target_min_margin, default_fee_profile_id, default_shipping_service_id)
+         VALUES (1, 150, 3, NULL, 0, 2, 150, 5000, 1, 0, 0, 0, 2000, 15, ?, ?)`,
+      )
+      .run(fee.lastInsertRowid, sp);
+  });
+  tx();
+}
+
+function open() {
+  const file = process.env.DATABASE_PATH ?? path.join(process.cwd(), "data", "app.db");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const sqlite = new Database(file);
+  sqlite.pragma("journal_mode = WAL");
+  sqlite.exec(DDL);
+  seed(sqlite);
+  return drizzle(sqlite, { schema });
+}
+
+const g = globalThis as unknown as { __db?: ReturnType<typeof open> };
+export const db = g.__db ?? (g.__db = open());
+export { schema };
