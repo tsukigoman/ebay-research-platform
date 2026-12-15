@@ -2,7 +2,7 @@ import "server-only";
 import { getCredentials } from "./credentials";
 import { getSettingsBundle } from "./data";
 import { getEbayToken, quantile, searchEbay, type EbayListing } from "./integrations/ebay";
-import { searchRakuten, searchYahoo, type JapanOffer } from "./integrations/japan";
+import { matchesAllWords, searchRakuten, searchYahoo, type JapanOffer } from "./integrations/japan";
 import { calculateProfit, isTarget, type ProfitResult } from "./profit";
 
 export type ResearchInput = {
@@ -16,6 +16,10 @@ export type ResearchInput = {
   weightG: number;
   /** eBay 相場の手入力（USD・送料込み）。入っていれば API の値より優先する */
   manualEbayUsd?: number;
+  /** 仕入れ値の下限（円）。未指定なら eBay 相場の25%を自動で使う */
+  minPriceJpy?: number;
+  /** キーワードの語をすべて含む商品だけにする */
+  requireAllWords?: boolean;
 };
 
 export type EbayMarket = {
@@ -41,6 +45,10 @@ export type ResearchResponse = {
   offers: ResearchRow[];
   errors: string[];
   weightG: number;
+  /** 実際に使った仕入れ値の下限（円） */
+  minPriceJpy: number;
+  /** 条件に合わず除外した件数 */
+  excluded: number;
 };
 
 export async function runResearch(input: ResearchInput): Promise<ResearchResponse> {
@@ -107,6 +115,9 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
   }
 
   // ---- 国内の仕入れ先 ----
+  // 1円の付属品・関連グッズが並ばないよう、仕入れ値の下限を決める（手入力 > eBay 相場の25%）
+  const autoMin = ebay?.basisUsd ? Math.floor((ebay.basisUsd * settings.fxRate * 0.25) / 100) * 100 : 0;
+  const minPriceJpy = input.minPriceJpy && input.minPriceJpy > 0 ? input.minPriceJpy : autoMin;
   const offers: JapanOffer[] = [];
   if (input.useRakuten && jp) {
     if (!c.rakutenAppId || !c.rakutenAccessKey || !c.rakutenReferer) {
@@ -119,6 +130,7 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
             accessKey: c.rakutenAccessKey,
             referer: c.rakutenReferer,
             keyword: jp,
+            minPriceJpy,
           })),
         );
       } catch (e) {
@@ -131,7 +143,9 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
       errors.push("Yahoo! の Client ID が未設定です");
     } else {
       try {
-        offers.push(...(await searchYahoo({ clientId: c.yahooClientId, keyword: jp, condition: input.condition })));
+        offers.push(
+          ...(await searchYahoo({ clientId: c.yahooClientId, keyword: jp, condition: input.condition, minPriceJpy })),
+        );
       } catch (e) {
         errors.push(e instanceof Error ? e.message : "Yahoo! の検索に失敗しました");
       }
@@ -143,8 +157,14 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
     bundle.feeProfiles.find((f) => f.id === settings.defaultFeeProfileId) ?? bundle.feeProfiles[0];
   const svc =
     bundle.shippingServices.find((s) => s.id === settings.defaultShippingServiceId) ?? bundle.shippingServices[0];
-  const rows: ResearchRow[] = offers
-    .filter((o) => o.priceJpy > 0 && (input.condition === "any" || o.condition === input.condition))
+  const kept = offers.filter(
+    (o) =>
+      o.priceJpy > 0 &&
+      o.priceJpy >= minPriceJpy &&
+      (input.condition === "any" || o.condition === input.condition) &&
+      (input.requireAllWords === false || matchesAllWords(o.title, jp)),
+  );
+  const rows: ResearchRow[] = kept
     .map((o) => {
       const result = calculateProfit(
         {
@@ -173,5 +193,5 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
     })
     .sort((a, b) => (b.result.profitJpy ?? -Infinity) - (a.result.profitJpy ?? -Infinity));
 
-  return { ebay, offers: rows, errors, weightG };
+  return { ebay, offers: rows, errors, weightG, minPriceJpy, excluded: offers.length - kept.length };
 }

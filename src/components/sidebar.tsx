@@ -12,7 +12,7 @@ const NAV = [
   { href: "/", label: "保存した商品", icon: LayoutList },
   { href: "/simulator", label: "利益シミュレーター", icon: Calculator },
   { href: "/alerts", label: "監視・アラート", icon: Bell },
-  { href: "/settings", label: "送料・手数料設定", icon: Settings },
+  { href: "/settings", label: "設定（APIキー・送料など）", icon: Settings },
 ];
 
 const subscribe = () => () => {};

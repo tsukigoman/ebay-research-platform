@@ -26,6 +26,8 @@ export function AutoResearch({
   const [useYahoo, setUseYahoo] = useState(configured.yahoo);
   const [weight, setWeight] = useState(String(settings.defaultWeightG));
   const [manualUsd, setManualUsd] = useState("");
+  const [minPrice, setMinPrice] = useState("");
+  const [allWords, setAllWords] = useState(true);
   const [data, setData] = useState<ResearchResponse | null>(null);
   const [pending, start] = useTransition();
   const [saved, setSaved] = useState<Set<string>>(new Set());
@@ -43,6 +45,8 @@ export function AutoResearch({
           useYahoo,
           weightG: Number(weight) || settings.defaultWeightG,
           manualEbayUsd: Number(manualUsd) || undefined,
+          minPriceJpy: Number(minPrice) || undefined,
+          requireAllWords: allWords,
         }),
       );
     });
@@ -103,7 +107,23 @@ export function AutoResearch({
           >
             <Input type="number" step="0.01" value={manualUsd} onChange={(e) => setManualUsd(e.target.value)} placeholder="例: 95" />
           </Field>
-          <div className="flex flex-wrap items-center gap-4 text-sm md:col-span-3 md:pt-6">
+          <Field
+            label="仕入れ値の下限（円）"
+            hint="これより安い商品（1円の関連グッズなど）を除きます。空欄なら eBay 相場の25%を自動で使います"
+            className="md:col-span-2"
+          >
+            <Input type="number" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} placeholder="自動" />
+          </Field>
+          <div className="flex flex-wrap items-center gap-4 text-sm md:col-span-5">
+            <label className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={allWords}
+                onChange={(e) => setAllWords(e.target.checked)}
+                className="size-4 accent-[var(--accent)]"
+              />
+              キーワードを全部含む商品だけ
+            </label>
             <span className="text-xs text-muted-foreground">仕入れ先：</span>
             <SourceToggle label="楽天市場" checked={useRakuten} onChange={setUseRakuten} ready={configured.rakuten} />
             <SourceToggle label="Yahoo!ショッピング" checked={useYahoo} onChange={setUseYahoo} ready={configured.yahoo} />
@@ -141,7 +161,14 @@ export function AutoResearch({
                 キーワードが同じでも別の商品が混ざります。型番・セット内容が eBay の商品と同じか、必ずリンク先で確認してから保存してください。
               </p>
             </div>
-            <span className="text-xs text-muted-foreground">{data.offers.length} 件</span>
+            <span className="text-right text-xs text-muted-foreground">
+              {data.offers.length} 件
+              {(data.excluded > 0 || data.minPriceJpy > 0) && (
+                <span className="block text-[11px]">
+                  {data.minPriceJpy > 0 ? `${yen(data.minPriceJpy)} 未満・` : ""}キーワード不一致などで {data.excluded} 件を除外
+                </span>
+              )}
+            </span>
           </div>
           {data.offers.length === 0 ? (
             <p className="px-4 py-12 text-center text-sm text-muted-foreground">仕入れ候補が見つかりませんでした。</p>
