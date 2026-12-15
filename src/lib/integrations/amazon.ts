@@ -143,6 +143,7 @@ export function parseAmazonItems(json: unknown): JapanOffer[] {
       priceJpy: best.priceJpy!,
       // 送料は API では取れないため不明扱い（Prime などで無料のことが多いが、計算上は 0 円にしない）
       shippingJpy: null,
+      shippingLabel: "送料不明",
       url: canonicalAmazonUrl(asin),
       imageUrl: (path(it, "images", "primary", "medium", "url") as string | undefined) ?? null,
       inStock: best.inStock,

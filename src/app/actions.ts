@@ -298,6 +298,7 @@ export async function runKeywordResearch(input: import("@/lib/research").Researc
       weightG: input.weightG,
       minPriceJpy: 0,
       excluded: 0,
+      estimatedShippingJpy: 0,
     };
   return runResearch(input);
 }
@@ -349,6 +350,7 @@ export async function saveResearchDefaults(fd: FormData): Promise<ActionResult> 
   db.update(schema.settings)
     .set({
       defaultWeightG: num(fd, "defaultWeightG", 500) || 500,
+      defaultDomesticShippingJpy: Math.max(0, num(fd, "defaultDomesticShippingJpy", 600)),
       ebayPriceBasis: str(fd, "ebayPriceBasis") === "median" ? "median" : "p25",
     })
     .where(eq(schema.settings.id, 1))

@@ -29,6 +29,7 @@ export function AutoResearch({
   const [manualUsd, setManualUsd] = useState("");
   const [minPrice, setMinPrice] = useState("");
   const [allWords, setAllWords] = useState(true);
+  const [freeOnly, setFreeOnly] = useState(false);
   const [data, setData] = useState<ResearchResponse | null>(null);
   const [pending, start] = useTransition();
   const [saved, setSaved] = useState<Set<string>>(new Set());
@@ -49,6 +50,7 @@ export function AutoResearch({
           manualEbayUsd: Number(manualUsd) || undefined,
           minPriceJpy: Number(minPrice) || undefined,
           requireAllWords: allWords,
+          freeShippingOnly: freeOnly,
         }),
       );
     });
@@ -111,7 +113,7 @@ export function AutoResearch({
           </Field>
           <Field
             label="仕入れ値の下限（円）"
-            hint="これより安い商品（1円の関連グッズなど）を除きます。空欄なら eBay 相場の25%を自動で使います"
+            hint="送料込みでこれより安い商品（1円の関連グッズなど）を除きます。空欄なら eBay 相場の25%（最低1,000円）を自動で使います"
             className="md:col-span-2"
           >
             <Input type="number" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} placeholder="自動" />
@@ -125,6 +127,15 @@ export function AutoResearch({
                 className="size-4 accent-[var(--accent)]"
               />
               キーワードを全部含む商品だけ
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={freeOnly}
+                onChange={(e) => setFreeOnly(e.target.checked)}
+                className="size-4 accent-[var(--accent)]"
+              />
+              送料無料の商品だけ
             </label>
             <span className="text-xs text-muted-foreground">仕入れ先：</span>
             <SourceToggle label="楽天市場" checked={useRakuten} onChange={setUseRakuten} ready={configured.rakuten} />
@@ -176,6 +187,9 @@ export function AutoResearch({
             <div>
               <h2 className="text-sm font-semibold">仕入れ候補（利益が大きい順）</h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
+                仕入れ値は「商品代金＋国内送料」です。送料別で金額が分からない商品は、概算 {yen(data.estimatedShippingJpy)}{" "}
+                を足して計算しています（設定で変更できます）。必ずリンク先で実際の送料を確認してください。
+                <br />
                 キーワードが同じでも別の商品が混ざります。型番・セット内容が eBay の商品と同じか、必ずリンク先で確認してから保存してください。
               </p>
             </div>
@@ -183,7 +197,7 @@ export function AutoResearch({
               {data.offers.length} 件
               {(data.excluded > 0 || data.minPriceJpy > 0) && (
                 <span className="block text-[11px]">
-                  {data.minPriceJpy > 0 ? `${yen(data.minPriceJpy)} 未満・` : ""}キーワード不一致などで {data.excluded} 件を除外
+                  {data.minPriceJpy > 0 ? `送料込み ${yen(data.minPriceJpy)} 未満・` : ""}キーワード不一致などで {data.excluded} 件を除外
                 </span>
               )}
             </span>
@@ -196,7 +210,7 @@ export function AutoResearch({
                 <thead className="border-b bg-muted/40 text-[11px] text-muted-foreground">
                   <tr>
                     <th className="px-3 py-2 text-left font-medium">国内の商品</th>
-                    <th className="px-3 py-2 text-right font-medium">仕入れ値</th>
+                    <th className="px-3 py-2 text-right font-medium">仕入れ値（送料込み）</th>
                     <th className="px-3 py-2 text-right font-medium">純利益</th>
                     <th className="px-3 py-2 text-right font-medium">利益率</th>
                     <th className="px-3 py-2 text-right font-medium">ROI</th>
@@ -357,14 +371,26 @@ function OfferRow({
               <Badge tone="accent">{o.platform === "rakuten" ? "楽天" : o.platform === "amazon" ? "Amazon" : "Yahoo!"}</Badge>
               {o.shop && <Badge>{o.shop}</Badge>}
               {o.condition === "used" && <Badge>中古</Badge>}
-              {o.shippingJpy === null && <Badge tone="warning">国内送料別（未計算）</Badge>}
+              {o.shippingEstimated ? (
+                <Badge tone="warning">
+                  {o.shippingLabel ?? "送料別"}：概算 {yen(o.shippingUsedJpy)} で計算
+                </Badge>
+              ) : (
+                <Badge>{o.shippingLabel ?? "送料無料"}</Badge>
+              )}
               {!o.inStock && <Badge tone="negative">在庫切れ</Badge>}
               {o.isTarget && <Badge tone="positive">狙い目</Badge>}
             </div>
           </div>
         </div>
       </td>
-      <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap tabular-nums">{yen(o.priceJpy)}</td>
+      <td className="px-3 py-2.5 text-right whitespace-nowrap">
+        <div className="font-mono font-medium tabular-nums">{yen(o.totalCostJpy)}</div>
+        <div className="text-[11px] text-muted-foreground tabular-nums">
+          商品 {yen(o.priceJpy)} ＋ 送料 {yen(o.shippingUsedJpy)}
+          {o.shippingEstimated && <span className="text-warning">（概算）</span>}
+        </div>
+      </td>
       <td
         className={cn(
           "px-3 py-2.5 text-right font-mono font-semibold whitespace-nowrap tabular-nums",
@@ -397,7 +423,7 @@ function OfferRow({
                   sourceUrl: o.url,
                   sourceImageUrl: o.imageUrl,
                   sourcePriceJpy: o.priceJpy,
-                  domesticShippingJpy: o.shippingJpy ?? 0,
+                  domesticShippingJpy: o.shippingUsedJpy,
                   inStock: o.inStock,
                   ebayPriceUsd: data.ebay!.basisUsd!,
                   ebayUrl: data.ebay
@@ -406,7 +432,7 @@ function OfferRow({
                   ebayImageUrl: sample?.imageUrl ?? null,
                   competitorCount: data.ebay?.jpCompetitors ?? null,
                   weightG: data.weightG,
-                  memo: `自動リサーチ「${data.ebay?.query ?? ""}」eBay相場 ${data.ebay?.basisLabel} ${usd(data.ebay?.basisUsd)}${o.shippingJpy === null ? "／国内送料未確認" : ""}`,
+                  memo: `自動リサーチ「${data.ebay?.query ?? ""}」eBay相場 ${data.ebay?.basisLabel} ${usd(data.ebay?.basisUsd)}${o.shippingEstimated ? `／国内送料は概算 ${yen(o.shippingUsedJpy)}（要確認）` : ""}`,
                 });
                 if (res.error) setError(res.error);
                 else onSaved();

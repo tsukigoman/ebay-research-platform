@@ -333,7 +333,7 @@ function ResearchDefaults({ settings }: { settings: AppSettings }) {
       <Card>
         <CardHeader
           title="自動リサーチの計算方法"
-          description="eBay の相場の取り方と、重量が分からないときの目安"
+          description="eBay の相場の取り方と、重量・国内送料が分からないときの目安"
           action={<SaveButton pending={pending} saved={saved} />}
         />
         <div className="grid gap-5 p-5 md:grid-cols-3">
@@ -345,6 +345,12 @@ function ResearchDefaults({ settings }: { settings: AppSettings }) {
           </Field>
           <Field label="重量の目安（g）" hint="自動リサーチで最初に入る重量">
             <Input name="defaultWeightG" type="number" defaultValue={settings.defaultWeightG} />
+          </Field>
+          <Field
+            label="国内送料の概算（円）"
+            hint="「送料別」で金額が API から取れない商品は、この送料を仕入れ値に足して計算します（0円にはしません）"
+          >
+            <Input name="defaultDomesticShippingJpy" type="number" defaultValue={settings.defaultDomesticShippingJpy} />
           </Field>
         </div>
       </Card>
