@@ -238,6 +238,8 @@ export async function saveApiCredentials(fd: FormData): Promise<ActionResult> {
     if (v) {
       if (k === "rakutenReferer" && !/^https?:\/\//.test(v))
         return { error: "楽天に登録したサイトURL は https:// から始めてください" };
+      if (k === "amazonPartnerTag" && !/^[\w.-]+-\d{2}$/.test(v))
+        return { error: "Amazon のトラッキングID は「xxxx-22」の形で入力してください" };
       setCredential(k, v);
     }
   }
@@ -245,7 +247,7 @@ export async function saveApiCredentials(fd: FormData): Promise<ActionResult> {
   return {};
 }
 
-export async function testApiConnection(kind: "ebay" | "rakuten" | "yahoo"): Promise<{ ok: boolean; message: string }> {
+export async function testApiConnection(kind: "ebay" | "rakuten" | "yahoo" | "amazon"): Promise<{ ok: boolean; message: string }> {
   const { getCredentials } = await import("@/lib/credentials");
   const c = getCredentials();
   try {
@@ -267,6 +269,14 @@ export async function testApiConnection(kind: "ebay" | "rakuten" | "yahoo"): Pro
         keyword: "ポケモンカード",
         hits: 1,
       });
+      return { ok: true, message: `接続できました（${r.length} 件取得）` };
+    }
+    if (kind === "amazon") {
+      if (!c.amazonCredentialId || !c.amazonCredentialSecret || !c.amazonPartnerTag)
+        return { ok: false, message: "Credential ID・Credential Secret・トラッキングID を入力してください" };
+      const { getAmazonToken, searchAmazon } = await import("@/lib/integrations/amazon");
+      const token = await getAmazonToken(c.amazonCredentialId, c.amazonCredentialSecret);
+      const r = await searchAmazon({ token, partnerTag: c.amazonPartnerTag, keyword: "ポケモンカード", pages: 1 });
       return { ok: true, message: `接続できました（${r.length} 件取得）` };
     }
     if (!c.yahooClientId) return { ok: false, message: "Client ID を入力してください" };
@@ -295,7 +305,7 @@ export async function runKeywordResearch(input: import("@/lib/research").Researc
 export type SaveResearchItemInput = {
   title: string;
   condition: "new" | "used";
-  platform: "rakuten" | "yahoo";
+  platform: "rakuten" | "yahoo" | "amazon";
   sourceUrl: string;
   sourceImageUrl: string | null;
   sourcePriceJpy: number;
@@ -345,4 +355,43 @@ export async function saveResearchDefaults(fd: FormData): Promise<ActionResult> 
     .run();
   refresh();
   return {};
+}
+
+export type AmazonLookup =
+  | { ok: true; url: string; asin: string; title: string; priceJpy: number; imageUrl: string | null; inStock: boolean }
+  | { ok: false; url: string | null; asin: string | null; message: string };
+
+/**
+ * Amazon の商品URL（または ASIN）から商品情報を取る。
+ * API が使えない間は、URL をきれいな形（/dp/ASIN）に直すだけにして、価格は手入力してもらう（ページの読み取りはしない）
+ */
+export async function lookupAmazonUrl(input: string): Promise<AmazonLookup> {
+  const { extractAsin, canonicalAmazonUrl, getAmazonToken, getAmazonItem } = await import("@/lib/integrations/amazon");
+  const asin = extractAsin(input);
+  if (!asin)
+    return {
+      ok: false,
+      url: null,
+      asin: null,
+      message:
+        "URL から商品（ASIN）を読み取れませんでした。商品ページの URL（amazon.co.jp/…/dp/XXXXXXXXXX）を貼ってください。amzn.asia の短縮URLは、一度ブラウザで開いてから表示された URL を貼ってください",
+    };
+  const url = canonicalAmazonUrl(asin);
+  const { getCredentials } = await import("@/lib/credentials");
+  const c = getCredentials();
+  if (!c.amazonCredentialId || !c.amazonCredentialSecret || !c.amazonPartnerTag)
+    return {
+      ok: false,
+      url,
+      asin,
+      message: `ASIN ${asin} を読み取りました。Amazon の API が未設定のため、価格と在庫は商品ページを見て手入力してください`,
+    };
+  try {
+    const token = await getAmazonToken(c.amazonCredentialId, c.amazonCredentialSecret);
+    const item = await getAmazonItem({ token, partnerTag: c.amazonPartnerTag, asin });
+    if (!item) return { ok: false, url, asin, message: `ASIN ${asin} の価格が取れませんでした（出品者がいない可能性）。手入力してください` };
+    return { ok: true, url, asin, title: item.title, priceJpy: item.priceJpy, imageUrl: item.imageUrl, inStock: item.inStock };
+  } catch (e) {
+    return { ok: false, url, asin, message: `${e instanceof Error ? e.message : "取得に失敗しました"}。価格は手入力してください` };
+  }
 }

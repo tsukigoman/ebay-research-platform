@@ -6,7 +6,7 @@
  */
 
 export type JapanOffer = {
-  platform: "rakuten" | "yahoo";
+  platform: "rakuten" | "yahoo" | "amazon";
   title: string;
   priceJpy: number;
   /** 送料無料なら 0、送料別・不明なら null */
