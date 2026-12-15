@@ -33,6 +33,17 @@ export const settings = sqliteTable("settings", {
   targetMinMargin: real("target_min_margin").notNull(),
   defaultFeeProfileId: integer("default_fee_profile_id"),
   defaultShippingServiceId: integer("default_shipping_service_id"),
+  /** 自動リサーチで重量が分からない商品に使う重量 (g) */
+  defaultWeightG: real("default_weight_g").notNull().default(500),
+  /** eBay 相場の基準：p25=安い方から25%の価格（控えめ） / median=中央値 */
+  ebayPriceBasis: text("ebay_price_basis", { enum: ["p25", "median"] }).notNull().default("p25"),
+});
+
+/** API キー（この PC の DB にだけ保存。画面には伏せ字で表示） */
+export const apiCredentials = sqliteTable("api_credentials", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: text("updated_at").notNull(),
 });
 
 export const feeProfiles = sqliteTable("fee_profiles", {

@@ -12,7 +12,7 @@ export function Simulator({ bundle }: { bundle: SettingsBundle }) {
     <div className="mx-auto max-w-6xl p-6">
       {saved && (
         <div className="mb-4 rounded-lg border border-positive/30 bg-positive/10 px-4 py-2.5 text-sm text-positive">
-          リサーチ一覧に保存しました。{" "}
+          「保存した商品」に保存しました。{" "}
           <Link href="/" className="underline">
             一覧を見る
           </Link>
@@ -23,7 +23,7 @@ export function Simulator({ bundle }: { bundle: SettingsBundle }) {
         bundle={bundle}
         initial={emptyForm(bundle)}
         layout="split"
-        submitLabel="リサーチ一覧に保存"
+        submitLabel="「保存した商品」に保存"
         onSaved={() => {
           setSaved(true);
           setKey((k) => k + 1);

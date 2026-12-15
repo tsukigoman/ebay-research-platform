@@ -4,6 +4,9 @@ import { useState, useTransition } from "react";
 import { Check, DatabaseBackup, Plus, Trash2 } from "lucide-react";
 import {
   createBackup,
+  saveApiCredentials,
+  saveResearchDefaults,
+  testApiConnection,
   deleteFeeProfile,
   deleteShippingService,
   saveFeeProfile,
@@ -35,7 +38,13 @@ function SaveButton({ pending, saved, label = "保存" }: { pending: boolean; sa
   );
 }
 
-export function SettingsView({ bundle }: { bundle: SettingsBundle }) {
+export function SettingsView({
+  bundle,
+  credentials,
+}: {
+  bundle: SettingsBundle;
+  credentials: Record<string, string | null>;
+}) {
   const { settings: s, feeProfiles, shippingServices } = bundle;
   const [pending, start] = useTransition();
   const [saved, flash] = useSaved();
@@ -140,6 +149,7 @@ export function SettingsView({ bundle }: { bundle: SettingsBundle }) {
         </Card>
       </form>
 
+      <ApiKeys status={credentials} settings={s} />
       <FeeProfiles bundle={bundle} />
       <ShippingServices services={shippingServices} />
       <Backup />
@@ -177,6 +187,156 @@ function Backup() {
       />
       {result && <p className="px-5 py-3 font-mono text-xs break-all text-muted-foreground">{result}</p>}
     </Card>
+  );
+}
+
+const API_GROUPS = [
+  {
+    id: "ebay" as const,
+    title: "eBay（相場の取得）",
+    guide: "https://developer.ebay.com/my/keys",
+    fields: [
+      { key: "ebayAppId", label: "App ID（Client ID）", secret: true },
+      { key: "ebayCertId", label: "Cert ID（Client Secret）", secret: true },
+    ],
+  },
+  {
+    id: "rakuten" as const,
+    title: "楽天市場（仕入れ値の取得）",
+    guide: "https://webservice.rakuten.co.jp/app/list",
+    fields: [
+      { key: "rakutenAppId", label: "アプリID（applicationId）", secret: true },
+      { key: "rakutenAccessKey", label: "アクセスキー（accessKey）", secret: true },
+      { key: "rakutenReferer", label: "楽天に登録したサイトURL（許可されたWebサイト）", secret: false },
+    ],
+  },
+  {
+    id: "yahoo" as const,
+    title: "Yahoo!ショッピング（仕入れ値の取得）",
+    guide: "https://e.developer.yahoo.co.jp/dashboard/",
+    fields: [{ key: "yahooClientId", label: "Client ID（アプリケーションID）", secret: true }],
+  },
+];
+
+function ApiKeys({ status, settings }: { status: Record<string, string | null>; settings: AppSettings }) {
+  const [pending, start] = useTransition();
+  const [saved, flash] = useSaved();
+  const [error, setError] = useState<string | null>(null);
+  const [tests, setTests] = useState<Record<string, { ok: boolean; message: string } | "running">>({});
+  return (
+    <div id="api" className="flex flex-col gap-6">
+      <form
+        action={(fd) =>
+          start(async () => {
+            setError(null);
+            const res = await saveApiCredentials(fd);
+            if (res.error) return setError(res.error);
+            flash();
+          })
+        }
+      >
+        <Card>
+          <CardHeader
+            title="API キー（自動リサーチ用）"
+            description="キーはこの PC のデータベースにだけ保存され、画面には末尾4文字しか表示しません。登録手順はダウンロードしたフォルダの docs\\API_SETUP.md（GitHub でも見られます）"
+            action={
+              <div className="flex items-center gap-3">
+                {error && <span className="text-xs text-negative">{error}</span>}
+                <SaveButton pending={pending} saved={saved} />
+              </div>
+            }
+          />
+          <div className="grid gap-4 p-5 md:grid-cols-3">
+            {API_GROUPS.map((g) => {
+              const t = tests[g.id];
+              return (
+                <div key={g.id} className="flex flex-col gap-3 rounded-lg border p-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-semibold">{g.title}</h3>
+                    <a href={g.guide} target="_blank" rel="noreferrer" className="text-[11px] text-accent hover:underline">
+                      管理画面
+                    </a>
+                  </div>
+                  {g.fields.map((f) => (
+                    <Field
+                      key={f.key}
+                      label={f.label}
+                      hint={status[f.key] ? `登録済み：${status[f.key]}（変えるときだけ入力）` : "未登録"}
+                    >
+                      <Input
+                        name={f.key}
+                        type={f.secret ? "password" : "text"}
+                        autoComplete="off"
+                        placeholder={f.key === "rakutenReferer" ? "https://..." : ""}
+                      />
+                      {status[f.key] && (
+                        <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                          <input type="checkbox" name={`clear_${f.key}`} className="size-3.5" />
+                          削除する
+                        </label>
+                      )}
+                    </Field>
+                  ))}
+                  <div className="mt-auto flex flex-col gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={t === "running"}
+                      onClick={async () => {
+                        setTests((x) => ({ ...x, [g.id]: "running" }));
+                        const r = await testApiConnection(g.id);
+                        setTests((x) => ({ ...x, [g.id]: r }));
+                      }}
+                    >
+                      {t === "running" ? "確認中…" : "接続テスト（保存後に押してください）"}
+                    </Button>
+                    {t && t !== "running" && (
+                      <p className={`text-[11px] break-all ${t.ok ? "text-positive" : "text-negative"}`}>{t.message}</p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      </form>
+      <ResearchDefaults settings={settings} />
+    </div>
+  );
+}
+
+function ResearchDefaults({ settings }: { settings: AppSettings }) {
+  const [pending, start] = useTransition();
+  const [saved, flash] = useSaved();
+  return (
+    <form
+      action={(fd) =>
+        start(async () => {
+          await saveResearchDefaults(fd);
+          flash();
+        })
+      }
+    >
+      <Card>
+        <CardHeader
+          title="自動リサーチの計算方法"
+          description="eBay の相場の取り方と、重量が分からないときの目安"
+          action={<SaveButton pending={pending} saved={saved} />}
+        />
+        <div className="grid gap-5 p-5 md:grid-cols-3">
+          <Field label="eBay 相場の基準" hint="出品中の価格（送料込み）のうち、どの値を販売価格とみなすか">
+            <Select name="ebayPriceBasis" defaultValue={settings.ebayPriceBasis}>
+              <option value="p25">安い方から25%（控えめ・おすすめ）</option>
+              <option value="median">中央値</option>
+            </Select>
+          </Field>
+          <Field label="重量の目安（g）" hint="自動リサーチで最初に入る重量">
+            <Input name="defaultWeightG" type="number" defaultValue={settings.defaultWeightG} />
+          </Field>
+        </div>
+      </Card>
+    </form>
   );
 }
 

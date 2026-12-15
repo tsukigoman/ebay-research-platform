@@ -4,11 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useSyncExternalStore } from "react";
-import { Bell, Calculator, LayoutList, Monitor, Moon, Settings, Sun } from "lucide-react";
+import { Bell, Calculator, LayoutList, Monitor, Moon, Search, Settings, Sun } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const NAV = [
-  { href: "/", label: "リサーチ一覧", icon: LayoutList },
+  { href: "/research", label: "自動リサーチ", icon: Search },
+  { href: "/", label: "保存した商品", icon: LayoutList },
   { href: "/simulator", label: "利益シミュレーター", icon: Calculator },
   { href: "/alerts", label: "監視・アラート", icon: Bell },
   { href: "/settings", label: "送料・手数料設定", icon: Settings },

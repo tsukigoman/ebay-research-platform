@@ -1,0 +1,378 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import Link from "next/link";
+import { Check, ExternalLink, Loader2, Search, TriangleAlert } from "lucide-react";
+import { runKeywordResearch, saveResearchItem } from "@/app/actions";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Field, Input, Select } from "@/components/ui/input";
+import type { ResearchResponse, ResearchRow } from "@/lib/research";
+import type { AppSettings } from "@/lib/types";
+import { cn, intFmt, pctFmt, usd, yen } from "@/lib/utils";
+
+export function AutoResearch({
+  settings,
+  configured,
+}: {
+  settings: AppSettings;
+  configured: { ebay: boolean; rakuten: boolean; yahoo: boolean };
+}) {
+  const [jp, setJp] = useState("");
+  const [en, setEn] = useState("");
+  const [condition, setCondition] = useState<"new" | "used" | "any">("new");
+  const [useRakuten, setUseRakuten] = useState(configured.rakuten);
+  const [useYahoo, setUseYahoo] = useState(configured.yahoo);
+  const [weight, setWeight] = useState(String(settings.defaultWeightG));
+  const [manualUsd, setManualUsd] = useState("");
+  const [data, setData] = useState<ResearchResponse | null>(null);
+  const [pending, start] = useTransition();
+  const [saved, setSaved] = useState<Set<string>>(new Set());
+  const nothingConfigured = !configured.ebay && !configured.rakuten && !configured.yahoo;
+
+  const run = () =>
+    start(async () => {
+      setSaved(new Set());
+      setData(
+        await runKeywordResearch({
+          jpKeyword: jp,
+          enKeyword: en,
+          condition,
+          useRakuten,
+          useYahoo,
+          weightG: Number(weight) || settings.defaultWeightG,
+          manualEbayUsd: Number(manualUsd) || undefined,
+        }),
+      );
+    });
+
+  return (
+    <div className="flex flex-col gap-5 p-6">
+      {nothingConfigured && (
+        <div className="flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+          <div>
+            まだ API キーが登録されていません。{" "}
+            <Link href="/settings#api" className="font-medium text-accent underline">
+              設定画面の「API キー」
+            </Link>{" "}
+            から eBay・楽天・Yahoo! のキーを登録すると使えるようになります。
+          </div>
+        </div>
+      )}
+
+      <Card className="p-5">
+        <form
+          className="grid gap-4 md:grid-cols-[1.3fr_1.3fr_0.7fr_0.6fr_auto]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            run();
+          }}
+        >
+          <Field label="日本で探すキーワード" hint="楽天・Yahoo! の検索に使います">
+            <Input value={jp} onChange={(e) => setJp(e.target.value)} placeholder="例: ポケモンカード 151 BOX" />
+          </Field>
+          <Field label="eBay で探すキーワード（英語）" hint="空欄なら左と同じ。英語の方が eBay では多く見つかります">
+            <Input value={en} onChange={(e) => setEn(e.target.value)} placeholder="例: pokemon card 151 booster box japanese" />
+          </Field>
+          <Field label="状態">
+            <Select value={condition} onChange={(e) => setCondition(e.target.value as typeof condition)}>
+              <option value="new">新品</option>
+              <option value="used">中古</option>
+              <option value="any">どちらも</option>
+            </Select>
+          </Field>
+          <Field label="重量（g）" hint="送料計算用の目安">
+            <Input type="number" value={weight} onChange={(e) => setWeight(e.target.value)} />
+          </Field>
+          <div className="flex items-start pt-[22px]">
+            <Button type="submit" disabled={pending || (!jp.trim() && !en.trim())} className="w-full">
+              {pending ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
+              {pending ? "調べています…" : "リサーチ開始"}
+            </Button>
+          </div>
+          <Field
+            label="eBay 相場（手入力・USD・送料込み）"
+            hint={
+              configured.ebay
+                ? "任意。入れると自動取得した相場の代わりにこの価格で計算します"
+                : "eBay の API が使えるまでは、eBay で調べた価格をここに入れて計算できます"
+            }
+            className="md:col-span-2"
+          >
+            <Input type="number" step="0.01" value={manualUsd} onChange={(e) => setManualUsd(e.target.value)} placeholder="例: 95" />
+          </Field>
+          <div className="flex flex-wrap items-center gap-4 text-sm md:col-span-3 md:pt-6">
+            <span className="text-xs text-muted-foreground">仕入れ先：</span>
+            <SourceToggle label="楽天市場" checked={useRakuten} onChange={setUseRakuten} ready={configured.rakuten} />
+            <SourceToggle label="Yahoo!ショッピング" checked={useYahoo} onChange={setUseYahoo} ready={configured.yahoo} />
+            <span className="text-xs text-muted-foreground">
+              eBay：{configured.ebay ? "接続設定済み" : "未設定"}・相場は出品中の価格の「
+              {settings.ebayPriceBasis === "median" ? "中央値" : "安い方から25%"}」で計算
+            </span>
+            {!configured.rakuten && (
+              <span className="w-full text-[11px] text-muted-foreground">
+                楽天は 2026年11月9日から開発者の管理画面が停止中で、新しい API キーを発行できません（再開時期は未定）。再開したら設定画面から追加できます。
+              </span>
+            )}
+          </div>
+        </form>
+      </Card>
+
+      {data && data.errors.length > 0 && (
+        <div className="rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-xs">
+          <ul className="list-disc space-y-1 pl-4">
+            {data.errors.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {data?.ebay && <EbayMarketCard m={data.ebay} />}
+
+      {data && (
+        <Card className="overflow-hidden">
+          <div className="flex items-center justify-between border-b px-4 py-3">
+            <div>
+              <h2 className="text-sm font-semibold">仕入れ候補（利益が大きい順）</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                キーワードが同じでも別の商品が混ざります。型番・セット内容が eBay の商品と同じか、必ずリンク先で確認してから保存してください。
+              </p>
+            </div>
+            <span className="text-xs text-muted-foreground">{data.offers.length} 件</span>
+          </div>
+          {data.offers.length === 0 ? (
+            <p className="px-4 py-12 text-center text-sm text-muted-foreground">仕入れ候補が見つかりませんでした。</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="border-b bg-muted/40 text-[11px] text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-medium">国内の商品</th>
+                    <th className="px-3 py-2 text-right font-medium">仕入れ値</th>
+                    <th className="px-3 py-2 text-right font-medium">純利益</th>
+                    <th className="px-3 py-2 text-right font-medium">利益率</th>
+                    <th className="px-3 py-2 text-right font-medium">ROI</th>
+                    <th className="px-3 py-2" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {data.offers.map((o) => (
+                    <OfferRow
+                      key={o.url}
+                      o={o}
+                      data={data}
+                      condition={condition}
+                      saved={saved.has(o.url)}
+                      onSaved={() => setSaved((s) => new Set(s).add(o.url))}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function SourceToggle({
+  label,
+  checked,
+  onChange,
+  ready,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  ready: boolean;
+}) {
+  return (
+    <label className={cn("flex items-center gap-1.5", !ready && "text-muted-foreground")}>
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={!ready}
+        onChange={(e) => onChange(e.target.checked)}
+        className="size-4 accent-[var(--accent)]"
+      />
+      {label}
+      {!ready && <span className="text-[11px]">（未設定）</span>}
+    </label>
+  );
+}
+
+function EbayMarketCard({ m }: { m: NonNullable<ResearchResponse["ebay"]> }) {
+  return (
+    <Card className="p-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-sm font-semibold">eBay の相場（「{m.query}」・出品中・送料込み）</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            売れた価格（Sold）は API では取れないため、出品中の価格から推定しています。売れ行きは Product Research で確認してください。
+          </p>
+        </div>
+        <a
+          href={`https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(m.query)}&LH_Sold=1&LH_Complete=1`}
+          target="_blank"
+          rel="noreferrer"
+          className="flex items-center gap-1 text-xs text-accent hover:underline"
+        >
+          <ExternalLink className="size-3" />
+          eBay で売れた商品を見る
+        </a>
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-6">
+        <Stat label={`計算に使う価格（${m.basisLabel}）`} value={usd(m.basisUsd)} strong />
+        <Stat label="安い方から25%" value={usd(m.p25)} />
+        <Stat label="中央値" value={usd(m.median)} />
+        <Stat label="最安〜最高" value={m.min === null ? "—" : `${usd(m.min)}〜${usd(m.max)}`} />
+        <Stat label="出品数（全体）" value={intFmt(m.total)} />
+        <Stat label="日本からの競合" value={intFmt(m.jpCompetitors)} />
+      </div>
+      {m.samples.length > 0 && (
+        <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
+          {m.samples.map((s) => (
+            <a
+              key={s.itemId}
+              href={s.url}
+              target="_blank"
+              rel="noreferrer"
+              className="w-36 shrink-0 overflow-hidden rounded-lg border bg-card hover:border-accent"
+              title={s.title}
+            >
+              {s.imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={s.imageUrl} alt="" className="aspect-square w-full object-cover" referrerPolicy="no-referrer" />
+              ) : (
+                <div className="aspect-square bg-muted" />
+              )}
+              <div className="p-2">
+                <div className="line-clamp-2 text-[11px]">{s.title}</div>
+                <div className="mt-1 font-mono text-xs font-semibold tabular-nums">
+                  {usd(s.priceUsd)}
+                  {s.shippingUsd ? <span className="font-normal text-muted-foreground"> +{usd(s.shippingUsd)}</span> : null}
+                </div>
+                {s.country && <div className="text-[10px] text-muted-foreground">発送元 {s.country}</div>}
+              </div>
+            </a>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Stat({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className={cn("rounded-lg border px-3 py-2", strong && "border-accent/40 bg-accent/5")}>
+      <div className="text-[10px] text-muted-foreground">{label}</div>
+      <div className={cn("font-mono text-sm tabular-nums", strong && "text-base font-semibold")}>{value}</div>
+    </div>
+  );
+}
+
+function OfferRow({
+  o,
+  data,
+  condition,
+  saved,
+  onSaved,
+}: {
+  o: ResearchRow;
+  data: ResearchResponse;
+  condition: "new" | "used" | "any";
+  saved: boolean;
+  onSaved: () => void;
+}) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const p = o.result.profitJpy;
+  const canSave = data.ebay?.basisUsd != null;
+  const sample = data.ebay?.samples[0];
+
+  return (
+    <tr className={cn(o.isTarget && "bg-positive/[0.04]")}>
+      <td className="px-3 py-2.5">
+        <div className="flex min-w-[320px] items-center gap-3">
+          {o.imageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={o.imageUrl} alt="" className="size-11 shrink-0 rounded-md border object-cover" referrerPolicy="no-referrer" />
+          ) : (
+            <div className="size-11 shrink-0 rounded-md border bg-muted" />
+          )}
+          <div className="min-w-0">
+            <a href={o.url} target="_blank" rel="noreferrer" className="line-clamp-2 hover:text-accent hover:underline" title={o.title}>
+              {o.title}
+            </a>
+            <div className="mt-1 flex flex-wrap gap-1">
+              <Badge tone="accent">{o.platform === "rakuten" ? "楽天" : "Yahoo!"}</Badge>
+              {o.shop && <Badge>{o.shop}</Badge>}
+              {o.condition === "used" && <Badge>中古</Badge>}
+              {o.shippingJpy === null && <Badge tone="warning">国内送料別（未計算）</Badge>}
+              {!o.inStock && <Badge tone="negative">在庫切れ</Badge>}
+              {o.isTarget && <Badge tone="positive">狙い目</Badge>}
+            </div>
+          </div>
+        </div>
+      </td>
+      <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap tabular-nums">{yen(o.priceJpy)}</td>
+      <td
+        className={cn(
+          "px-3 py-2.5 text-right font-mono font-semibold whitespace-nowrap tabular-nums",
+          p === null ? "text-muted-foreground" : p >= 0 ? "text-positive" : "text-negative",
+        )}
+      >
+        {canSave ? yen(p) : "—"}
+      </td>
+      <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap tabular-nums">{canSave ? pctFmt(o.result.marginPct) : "—"}</td>
+      <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap tabular-nums">{canSave ? pctFmt(o.result.roiPct) : "—"}</td>
+      <td className="px-3 py-2.5 text-right whitespace-nowrap">
+        {saved ? (
+          <span className="inline-flex items-center gap-1 text-xs text-positive">
+            <Check className="size-3.5" />
+            保存済み
+          </span>
+        ) : (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={pending || !canSave}
+            title={canSave ? "「保存した商品」に保存" : "eBay の相場が取れていないため保存できません"}
+            onClick={() =>
+              start(async () => {
+                setError(null);
+                const res = await saveResearchItem({
+                  title: o.title,
+                  condition: condition === "used" ? "used" : o.condition,
+                  platform: o.platform,
+                  sourceUrl: o.url,
+                  sourceImageUrl: o.imageUrl,
+                  sourcePriceJpy: o.priceJpy,
+                  domesticShippingJpy: o.shippingJpy ?? 0,
+                  inStock: o.inStock,
+                  ebayPriceUsd: data.ebay!.basisUsd!,
+                  ebayUrl: data.ebay
+                    ? `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(data.ebay.query)}`
+                    : null,
+                  ebayImageUrl: sample?.imageUrl ?? null,
+                  competitorCount: data.ebay?.jpCompetitors ?? null,
+                  weightG: data.weightG,
+                  memo: `自動リサーチ「${data.ebay?.query ?? ""}」eBay相場 ${data.ebay?.basisLabel} ${usd(data.ebay?.basisUsd)}${o.shippingJpy === null ? "／国内送料未確認" : ""}`,
+                });
+                if (res.error) setError(res.error);
+                else onSaved();
+              })
+            }
+          >
+            保存
+          </Button>
+        )}
+        {error && <div className="mt-1 text-[11px] text-negative">{error}</div>}
+      </td>
+    </tr>
+  );
+}

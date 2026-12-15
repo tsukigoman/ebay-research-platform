@@ -224,3 +224,118 @@ export async function deleteShippingService(id: number) {
 export async function createBackup(): Promise<string> {
   return backupDatabase();
 }
+
+// ---------- 自動リサーチ ----------
+
+export async function saveApiCredentials(fd: FormData): Promise<ActionResult> {
+  const { CREDENTIAL_KEYS, setCredential } = await import("@/lib/credentials");
+  for (const k of CREDENTIAL_KEYS) {
+    if (fd.get(`clear_${k}`) === "on") {
+      setCredential(k, null);
+      continue;
+    }
+    const v = str(fd, k);
+    if (v) {
+      if (k === "rakutenReferer" && !/^https?:\/\//.test(v))
+        return { error: "楽天に登録したサイトURL は https:// から始めてください" };
+      setCredential(k, v);
+    }
+  }
+  refresh();
+  return {};
+}
+
+export async function testApiConnection(kind: "ebay" | "rakuten" | "yahoo"): Promise<{ ok: boolean; message: string }> {
+  const { getCredentials } = await import("@/lib/credentials");
+  const c = getCredentials();
+  try {
+    if (kind === "ebay") {
+      if (!c.ebayAppId || !c.ebayCertId) return { ok: false, message: "App ID と Cert ID を入力してください" };
+      const { getEbayToken, searchEbay } = await import("@/lib/integrations/ebay");
+      const token = await getEbayToken(c.ebayAppId, c.ebayCertId);
+      const r = await searchEbay({ token, query: "pokemon card", limit: 1 });
+      return { ok: true, message: `接続できました（"pokemon card" の出品 ${r.total.toLocaleString()} 件）` };
+    }
+    if (kind === "rakuten") {
+      if (!c.rakutenAppId || !c.rakutenAccessKey || !c.rakutenReferer)
+        return { ok: false, message: "アプリID・アクセスキー・登録したサイトURL を入力してください" };
+      const { searchRakuten } = await import("@/lib/integrations/japan");
+      const r = await searchRakuten({
+        appId: c.rakutenAppId,
+        accessKey: c.rakutenAccessKey,
+        referer: c.rakutenReferer,
+        keyword: "ポケモンカード",
+        hits: 1,
+      });
+      return { ok: true, message: `接続できました（${r.length} 件取得）` };
+    }
+    if (!c.yahooClientId) return { ok: false, message: "Client ID を入力してください" };
+    const { searchYahoo } = await import("@/lib/integrations/japan");
+    const r = await searchYahoo({ clientId: c.yahooClientId, keyword: "ポケモンカード", results: 1 });
+    return { ok: true, message: `接続できました（${r.length} 件取得）` };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : "接続に失敗しました" };
+  }
+}
+
+export async function runKeywordResearch(input: import("@/lib/research").ResearchInput) {
+  const { runResearch } = await import("@/lib/research");
+  if (!input.jpKeyword.trim() && !input.enKeyword.trim())
+    return { ebay: null, offers: [], errors: ["キーワードを入力してください"], weightG: input.weightG };
+  return runResearch(input);
+}
+
+export type SaveResearchItemInput = {
+  title: string;
+  condition: "new" | "used";
+  platform: "rakuten" | "yahoo";
+  sourceUrl: string;
+  sourceImageUrl: string | null;
+  sourcePriceJpy: number;
+  domesticShippingJpy: number;
+  inStock: boolean;
+  ebayPriceUsd: number;
+  ebayUrl: string | null;
+  ebayImageUrl: string | null;
+  competitorCount: number | null;
+  weightG: number;
+  memo: string;
+};
+
+export async function saveResearchItem(i: SaveResearchItemInput): Promise<ActionResult> {
+  const fd = new FormData();
+  const set = (k: string, v: string | number | boolean | null) => {
+    if (v === null || v === undefined) return;
+    fd.set(k, typeof v === "boolean" ? (v ? "on" : "") : String(v));
+  };
+  set("title", i.title.slice(0, 200));
+  set("condition", i.condition);
+  set("status", "candidate");
+  set("platform", i.platform);
+  set("sourceUrl", i.sourceUrl);
+  set("imageUrl", i.sourceImageUrl);
+  set("sourcePriceJpy", i.sourcePriceJpy);
+  set("domesticShippingJpy", i.domesticShippingJpy);
+  set("inStock", i.inStock);
+  set("taxTreatment", "invoice");
+  set("priceUsd", i.ebayPriceUsd);
+  set("shippingUsd", 0);
+  set("ebayUrl", i.ebayUrl);
+  set("ebayImageUrl", i.ebayImageUrl);
+  set("competitorCount", i.competitorCount);
+  set("weightG", i.weightG);
+  set("memo", i.memo);
+  return saveProduct(fd);
+}
+
+export async function saveResearchDefaults(fd: FormData): Promise<ActionResult> {
+  db.update(schema.settings)
+    .set({
+      defaultWeightG: num(fd, "defaultWeightG", 500) || 500,
+      ebayPriceBasis: str(fd, "ebayPriceBasis") === "median" ? "median" : "p25",
+    })
+    .where(eq(schema.settings.id, 1))
+    .run();
+  refresh();
+  return {};
+}
