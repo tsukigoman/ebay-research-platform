@@ -1,10 +1,20 @@
 import "server-only";
+import { AI_MODELS, DEFAULT_AI_MODEL, verifyMatch, type AiModelId, type AiVerdict } from "./ai-verify";
 import { getCredentials } from "./credentials";
 import { getSettingsBundle } from "./data";
 import { getEbayToken, quantile, searchEbay, type EbayListing } from "./integrations/ebay";
 import { getAmazonToken, searchAmazon } from "./integrations/amazon";
 import { matchesAllWords, searchRakuten, searchYahoo, type JapanOffer } from "./integrations/japan";
+import {
+  extractModelNumbers,
+  findJanInText,
+  marketFrom,
+  titleHasModel,
+  type MatchConfidence,
+  type MatchMethod,
+} from "./matching";
 import { calculateProfit, isTarget, type ProfitResult } from "./profit";
+import type { EbayListing as Listing } from "./integrations/ebay";
 
 export type ResearchInput = {
   /** 国内の仕入れ先を探すキーワード（日本語） */
@@ -25,6 +35,28 @@ export type ResearchInput = {
   requireAllWords?: boolean;
   /** 送料無料（送料込み）の商品だけにする */
   freeShippingOnly?: boolean;
+  /** 国内の商品1つずつ、eBay で同じ商品（JAN・型番）を探して価格を比べる */
+  matchEach?: boolean;
+  /** AI（Claude）で本当に同じ商品か二重チェックする */
+  aiVerify?: boolean;
+};
+
+/** 1回のリサーチで1商品ずつ照合する上限（eBay API の回数を使いすぎないため） */
+export const MATCH_LIMIT = 20;
+
+export type EbayMatch = {
+  method: MatchMethod;
+  confidence: MatchConfidence;
+  /** eBay で検索した語（JAN・型番・キーワード） */
+  query: string | null;
+  /** 利益計算に使う eBay 価格（送料込み USD） */
+  basisUsd: number | null;
+  /** 照合に使った出品数 */
+  count: number;
+  /** いちばん近い出品（確認用リンク） */
+  sample: Listing | null;
+  /** 照合に使った出品（AI の二重チェック用。最大5件） */
+  listings: Listing[];
 };
 
 /** eBay の相場が分からず自動の下限を計算できないときの最低ライン（1円の関連グッズよけ） */
@@ -53,6 +85,10 @@ export type ResearchRow = JapanOffer & {
   shippingEstimated: boolean;
   /** 本当の仕入れ値（商品代金＋国内送料） */
   totalCostJpy: number;
+  /** eBay の同じ商品との照合結果 */
+  match: EbayMatch;
+  /** AI 調査員の判定（チェックしていなければ null） */
+  ai: AiVerdict | null;
   result: ProfitResult;
   isTarget: boolean;
 };
@@ -68,6 +104,11 @@ export type ResearchResponse = {
   excluded: number;
   /** 送料が分からない商品に使った概算送料（円） */
   estimatedShippingJpy: number;
+  /** 1商品ずつ照合したか・何件照合したか */
+  matchedEach: boolean;
+  matchedCount: number;
+  /** AI で二重チェックした件数 */
+  aiChecked: number;
 };
 
 export async function runResearch(input: ResearchInput): Promise<ResearchResponse> {
@@ -218,42 +259,178 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
       (input.condition === "any" || o.condition === input.condition) &&
       (input.requireAllWords === false || matchesAllWords(o.title, jp)),
   );
-  const rows: ResearchRow[] = kept
-    .map((o) => {
-      const shippingUsedJpy = shipOf(o);
-      const result = calculateProfit(
-        {
-          priceUsd: ebay?.basisUsd ?? 0,
-          shippingChargedUsd: 0,
-          sourcePriceJpy: o.priceJpy,
-          domesticShippingJpy: shippingUsedJpy,
-          weightG,
-          lengthCm: 0,
-          widthCm: 0,
-          heightCm: 0,
-          taxCreditRatio: 1,
-        },
-        fee,
-        settings,
-        svc?.tiers ?? [],
-      );
-      return {
-        ...o,
-        shippingUsedJpy,
-        shippingEstimated: o.shippingJpy === null,
-        totalCostJpy: o.priceJpy + shippingUsedJpy,
-        result,
-        isTarget:
-          ebay?.basisUsd != null &&
-          o.inStock &&
-          isTarget(result.profitJpy, result.marginPct, settings.targetMinProfit, settings.targetMinMargin),
+  // ---- eBay の同じ商品を1つずつ探す（JAN → 型番 → キーワード相場） ----
+  const keywordMatch = (): EbayMatch =>
+    manual
+      ? { method: "manual", confidence: "mid", query: null, basisUsd: manual, count: 0, sample: null, listings: [] }
+      : ebay?.basisUsd != null
+        ? {
+            method: "keyword",
+            confidence: "low",
+            query: ebay.query,
+            basisUsd: ebay.basisUsd,
+            count: ebay.samples.length,
+            sample: ebay.samples[0] ?? null,
+            listings: ebay.samples.slice(0, 5),
+          }
+        : { method: "none", confidence: "none", query: null, basisUsd: null, count: 0, sample: null, listings: [] };
+
+  const matches = new Map<JapanOffer, EbayMatch>();
+  const canMatch = !manual && input.matchEach !== false && !!c.ebayAppId && !!c.ebayCertId;
+  let matchedCount = 0;
+  if (canMatch) {
+    const token = await getEbayToken(c.ebayAppId!, c.ebayCertId!).catch(() => null);
+    if (token) {
+      const cache = new Map<string, Promise<Listing[]>>();
+      const search = (q: string) => {
+        if (!cache.has(q))
+          cache.set(
+            q,
+            searchEbay({ token, query: q, condition: input.condition, limit: 50 })
+              .then((r) => r.listings)
+              .catch(() => []),
+          );
+        return cache.get(q)!;
       };
-    })
-    // 利益が出せないとき（eBay 相場なし）は、仕入れ値（送料込み）の高い順＝本命の商品が上に来るようにする
-    .sort(
-      (a, b) =>
-        (b.result.profitJpy ?? -Infinity) - (a.result.profitJpy ?? -Infinity) || b.totalCostJpy - a.totalCostJpy,
+      const targets = kept.slice(0, MATCH_LIMIT);
+      const findOne = async (o: JapanOffer): Promise<EbayMatch | null> => {
+        const jan = o.jan ?? findJanInText(o.title);
+        if (jan) {
+          const ls = await search(jan);
+          if (ls.length) {
+            const m = marketFrom(ls, settings.ebayPriceBasis);
+            return {
+              method: "jan",
+              confidence: "high",
+              query: jan,
+              basisUsd: m.basisUsd,
+              count: m.count,
+              sample: ls[0],
+              listings: ls.slice(0, 5),
+            };
+          }
+        }
+        for (const model of extractModelNumbers(o.title).slice(0, 2)) {
+          const ls = (await search(model)).filter((l) => titleHasModel(l.title, model));
+          if (ls.length) {
+            const m = marketFrom(ls, settings.ebayPriceBasis);
+            return {
+              method: "model",
+              confidence: ls.length >= 3 ? "mid" : "low",
+              query: model,
+              basisUsd: m.basisUsd,
+              count: m.count,
+              sample: ls[0],
+              listings: ls.slice(0, 5),
+            };
+          }
+        }
+        return null;
+      };
+      // 同時に4件ずつ（eBay の回数制限にかからない程度）
+      for (let i = 0; i < targets.length; i += 4) {
+        const batch = targets.slice(i, i + 4);
+        const found = await Promise.all(batch.map(findOne));
+        batch.forEach((o, j) => {
+          if (found[j]) matches.set(o, found[j]!);
+        });
+      }
+      matchedCount = targets.length;
+    }
+  }
+
+  const buildRow = (o: JapanOffer, match: EbayMatch, ai: AiVerdict | null = null): ResearchRow => {
+    const shippingUsedJpy = shipOf(o);
+    const result = calculateProfit(
+      {
+        priceUsd: match.basisUsd ?? 0,
+        shippingChargedUsd: 0,
+        sourcePriceJpy: o.priceJpy,
+        domesticShippingJpy: shippingUsedJpy,
+        weightG,
+        lengthCm: 0,
+        widthCm: 0,
+        heightCm: 0,
+        taxCreditRatio: 1,
+      },
+      fee,
+      settings,
+      svc?.tiers ?? [],
     );
+    const rejected = ai?.verdict === "different";
+    return {
+      ...o,
+      shippingUsedJpy,
+      shippingEstimated: o.shippingJpy === null,
+      totalCostJpy: o.priceJpy + shippingUsedJpy,
+      match,
+      ai,
+      result: match.basisUsd == null ? { ...result, profitJpy: null, marginPct: null, roiPct: null } : result,
+      isTarget:
+        !rejected &&
+        match.basisUsd != null &&
+        o.inStock &&
+        isTarget(result.profitJpy, result.marginPct, settings.targetMinProfit, settings.targetMinMargin),
+    };
+  };
+  // AI で「別商品」と判定されたものは下へ。それ以外は利益順、利益が出せないときは仕入れ値の高い順
+  const sortRows = (rows: ResearchRow[]) =>
+    rows.sort(
+      (a, b) =>
+        Number(a.ai?.verdict === "different") - Number(b.ai?.verdict === "different") ||
+        (b.result.profitJpy ?? -Infinity) - (a.result.profitJpy ?? -Infinity) ||
+        b.totalCostJpy - a.totalCostJpy,
+    );
+
+  let rows = sortRows(kept.map((o) => buildRow(o, matches.get(o) ?? keywordMatch())));
+
+  // ---- AI 調査員の二重チェック（Anthropic の API キーがあるときだけ） ----
+  let aiChecked = 0;
+  const aiReady = !!c.anthropicApiKey;
+  if (input.aiVerify && !aiReady)
+    errors.push("AI の二重チェックには Anthropic の API キーが必要です（設定画面の「AI 調査員」）");
+  if (input.aiVerify && aiReady) {
+    const model = (AI_MODELS.find((m) => m.id === settings.aiVerifyModel)?.id ?? DEFAULT_AI_MODEL) as AiModelId;
+    const targets = rows.filter((r) => r.match.listings.length > 0 && r.match.method !== "manual").slice(0, MATCH_LIMIT);
+    const verdicts = new Map<ResearchRow, AiVerdict>();
+    for (let i = 0; i < targets.length; i += 4) {
+      const batch = targets.slice(i, i + 4);
+      const vs = await Promise.all(
+        batch.map((r) =>
+          verifyMatch({
+            apiKey: c.anthropicApiKey!,
+            model,
+            jp: { title: r.title, priceJpy: r.priceJpy, condition: r.condition, shop: r.shop, jan: r.jan },
+            listings: r.match.listings,
+          }),
+        ),
+      );
+      batch.forEach((r, j) => verdicts.set(r, vs[j]));
+    }
+    aiChecked = targets.length;
+    const authError = [...verdicts.values()].find((v) => v.verdict === "error");
+    if (authError) errors.push(authError.reason);
+    rows = sortRows(
+      rows.map((r) => {
+        const v = verdicts.get(r);
+        if (!v) return r;
+        // 同じ商品と判定された出品だけで eBay 価格を計算し直す
+        if (v.verdict === "same") {
+          const same = v.sameIndices.map((k) => r.match.listings[k]).filter(Boolean);
+          const m = marketFrom(same, settings.ebayPriceBasis);
+          const match: EbayMatch = {
+            ...r.match,
+            basisUsd: m.basisUsd ?? r.match.basisUsd,
+            count: same.length,
+            sample: same[0] ?? r.match.sample,
+            listings: same,
+          };
+          return buildRow(r, match, v);
+        }
+        return buildRow(r, r.match, v);
+      }),
+    );
+  }
 
   return {
     ebay,
@@ -263,5 +440,8 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
     minPriceJpy,
     excluded: offers.length - kept.length,
     estimatedShippingJpy: estShip,
+    matchedEach: canMatch,
+    matchedCount,
+    aiChecked,
   };
 }

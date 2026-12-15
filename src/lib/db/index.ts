@@ -100,6 +100,10 @@ ALTER TABLE settings ADD COLUMN ebay_price_basis TEXT NOT NULL DEFAULT 'p25';
   `
 ALTER TABLE settings ADD COLUMN default_domestic_shipping_jpy REAL NOT NULL DEFAULT 600;
 `,
+  // v6: AI 調査員（二重チェック）に使うモデル
+  `
+ALTER TABLE settings ADD COLUMN ai_verify_model TEXT NOT NULL DEFAULT 'claude-opus-5-5';
+`,
 ];
 
 function migrate(sqlite: SqliteDatabase) {

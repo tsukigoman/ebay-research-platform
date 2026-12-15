@@ -17,6 +17,7 @@ export const AMAZON_MARKETPLACE = "www.amazon.co.jp";
 
 const RESOURCES = [
   "itemInfo.title",
+  "itemInfo.externalIds",
   "images.primary.medium",
   "offersV2.listings.price",
   "offersV2.listings.availability",
@@ -124,6 +125,14 @@ function parseListing(l: unknown): Listing {
   };
 }
 
+function firstEan(it: unknown): string | null {
+  const ids = path(it, "itemInfo", "externalIds");
+  const eans = pick(ids, "eans") ?? pick(ids, "EANs") ?? pick(ids, "eaNs");
+  const vals = pick(eans, "displayValues");
+  const v = Array.isArray(vals) ? String(vals[0] ?? "") : "";
+  return /^\d{8,14}$/.test(v) ? v : null;
+}
+
 /** SearchItems / GetItems の結果を共通形式に。カート獲得中の出品を優先し、なければ最安を使う */
 export function parseAmazonItems(json: unknown): JapanOffer[] {
   const items = (path(json, "searchResult", "items") ?? path(json, "itemsResult", "items") ?? []) as unknown[];
@@ -144,6 +153,7 @@ export function parseAmazonItems(json: unknown): JapanOffer[] {
       // 送料は API では取れないため不明扱い（Prime などで無料のことが多いが、計算上は 0 円にしない）
       shippingJpy: null,
       shippingLabel: "送料不明",
+      jan: firstEan(it),
       url: canonicalAmazonUrl(asin),
       imageUrl: (path(it, "images", "primary", "medium", "url") as string | undefined) ?? null,
       inStock: best.inStock,

@@ -19,6 +19,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { fxReviewStatus, type AppSettings, type SettingsBundle, type ShippingServiceRow } from "@/lib/types";
 import { FxReviewBanner } from "@/components/fx-review-banner";
+import { AI_MODELS } from "@/lib/ai-models";
 
 function useSaved() {
   const [saved, setSaved] = useState(false);
@@ -227,7 +228,14 @@ const API_GROUPS = [
       { key: "amazonPartnerTag", label: "トラッキングID（例: xxxx-22）", secret: false },
     ],
   },
-] as { id: "ebay" | "rakuten" | "yahoo" | "amazon"; title: string; guide: string; note?: string; fields: { key: string; label: string; secret: boolean }[] }[];
+  {
+    id: "anthropic" as const,
+    title: "AI 調査員（Anthropic・任意）",
+    guide: "https://platform.claude.com/settings/keys",
+    note: "自動リサーチで見つけた eBay の出品が、国内の商品と本当に同じ商品か（型番・言語版・数量・新品/中古など）を AI がもう一度確認します。使った分だけ Anthropic から請求されます（1商品あたり約0.1〜2円、モデルは下の「自動リサーチの計算方法」で選べます）。空欄なら使いません。キーを登録しても、自動リサーチ画面の「AI 二重チェック」ボタンを押して料金を確認するまではオフのままです。",
+    fields: [{ key: "anthropicApiKey", label: "API キー（sk-ant-…）", secret: true }],
+  },
+] as { id: "ebay" | "rakuten" | "yahoo" | "amazon" | "anthropic"; title: string; guide: string; note?: string; fields: { key: string; label: string; secret: boolean }[] }[];
 
 function ApiKeys({ status, settings }: { status: Record<string, string | null>; settings: AppSettings }) {
   const [pending, start] = useTransition();
@@ -351,6 +359,18 @@ function ResearchDefaults({ settings }: { settings: AppSettings }) {
             hint="「送料別」で金額が API から取れない商品は、この送料を仕入れ値に足して計算します（0円にはしません）"
           >
             <Input name="defaultDomesticShippingJpy" type="number" defaultValue={settings.defaultDomesticShippingJpy} />
+          </Field>
+          <Field
+            label="AI 調査員のモデル"
+            hint="二重チェックに使う Claude のモデル。正確さと料金のバランスで選んでください（1回のリサーチで最大20件チェック）"
+          >
+            <Select name="aiVerifyModel" defaultValue={settings.aiVerifyModel}>
+              {AI_MODELS.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </Select>
           </Field>
         </div>
       </Card>

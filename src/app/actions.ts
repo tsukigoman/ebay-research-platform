@@ -238,6 +238,8 @@ export async function saveApiCredentials(fd: FormData): Promise<ActionResult> {
     if (v) {
       if (k === "rakutenReferer" && !/^https?:\/\//.test(v))
         return { error: "楽天に登録したサイトURL は https:// から始めてください" };
+      if (k === "anthropicApiKey" && !v.startsWith("sk-ant-"))
+        return { error: "Anthropic の API キーは「sk-ant-」から始まります" };
       if (k === "amazonPartnerTag" && !/^[\w.-]+-\d{2}$/.test(v))
         return { error: "Amazon のトラッキングID は「xxxx-22」の形で入力してください" };
       setCredential(k, v);
@@ -247,7 +249,7 @@ export async function saveApiCredentials(fd: FormData): Promise<ActionResult> {
   return {};
 }
 
-export async function testApiConnection(kind: "ebay" | "rakuten" | "yahoo" | "amazon"): Promise<{ ok: boolean; message: string }> {
+export async function testApiConnection(kind: "ebay" | "rakuten" | "yahoo" | "amazon" | "anthropic"): Promise<{ ok: boolean; message: string }> {
   const { getCredentials } = await import("@/lib/credentials");
   const c = getCredentials();
   try {
@@ -270,6 +272,21 @@ export async function testApiConnection(kind: "ebay" | "rakuten" | "yahoo" | "am
         hits: 1,
       });
       return { ok: true, message: `接続できました（${r.length} 件取得）` };
+    }
+    if (kind === "anthropic") {
+      if (!c.anthropicApiKey) return { ok: false, message: "Anthropic の API キーを入力してください" };
+      const { default: Anthropic } = await import("@anthropic-ai/sdk");
+      const { getSettingsBundle } = await import("@/lib/data");
+      const model = getSettingsBundle().settings.aiVerifyModel;
+      try {
+        // モデル情報の取得だけなので料金はかかりません
+        const m = await new Anthropic({ apiKey: c.anthropicApiKey }).models.retrieve(model);
+        return { ok: true, message: `接続できました（${m.display_name} を使えます）` };
+      } catch (e) {
+        if (e instanceof Anthropic.AuthenticationError) return { ok: false, message: "API キーが正しくありません" };
+        if (e instanceof Anthropic.NotFoundError) return { ok: false, message: `この API キーでは ${model} を使えません` };
+        throw e;
+      }
     }
     if (kind === "amazon") {
       if (!c.amazonCredentialId || !c.amazonCredentialSecret || !c.amazonPartnerTag)
@@ -299,6 +316,9 @@ export async function runKeywordResearch(input: import("@/lib/research").Researc
       minPriceJpy: 0,
       excluded: 0,
       estimatedShippingJpy: 0,
+      matchedEach: false,
+      matchedCount: 0,
+      aiChecked: 0,
     };
   return runResearch(input);
 }
@@ -351,6 +371,11 @@ export async function saveResearchDefaults(fd: FormData): Promise<ActionResult> 
     .set({
       defaultWeightG: num(fd, "defaultWeightG", 500) || 500,
       defaultDomesticShippingJpy: Math.max(0, num(fd, "defaultDomesticShippingJpy", 600)),
+      aiVerifyModel: oneOf(
+        str(fd, "aiVerifyModel"),
+        ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] as const,
+        "claude-opus-5-5",
+      ),
       ebayPriceBasis: str(fd, "ebayPriceBasis") === "median" ? "median" : "p25",
     })
     .where(eq(schema.settings.id, 1))
