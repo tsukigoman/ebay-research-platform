@@ -3,12 +3,13 @@ import { connection } from "next/server";
 import { PageHeader } from "@/components/page-header";
 import { getCredentialStatus } from "@/lib/credentials";
 import { getSettingsBundle } from "@/lib/data";
+import { listStoreShipping } from "@/lib/store-shipping";
 import { SettingsView } from "./settings-view";
 
 async function SettingsData() {
   await connection();
   const bundle = getSettingsBundle();
-  return <SettingsView bundle={bundle} credentials={getCredentialStatus()} />;
+  return <SettingsView bundle={bundle} credentials={getCredentialStatus()} storeShipping={listStoreShipping()} />;
 }
 
 export default function SettingsPage() {

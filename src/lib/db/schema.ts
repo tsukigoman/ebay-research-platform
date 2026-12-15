@@ -1,4 +1,4 @@
-import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const settings = sqliteTable("settings", {
   id: integer("id").primaryKey(),
@@ -37,7 +37,7 @@ export const settings = sqliteTable("settings", {
   defaultWeightG: real("default_weight_g").notNull().default(500),
   /** eBay 相場の基準：p25=安い方から25%の価格（控えめ） / median=中央値 */
   ebayPriceBasis: text("ebay_price_basis", { enum: ["p25", "median"] }).notNull().default("p25"),
-  defaultDomesticShippingJpy: real("default_domestic_shipping_jpy").notNull().default(600),
+  defaultDomesticShippingJpy: real("default_domestic_shipping_jpy").notNull().default(1000),
   aiVerifyModel: text("ai_verify_model").notNull().default("claude-opus-5-5"),
   excludeWords: text("exclude_words").notNull().default("オリパ 福袋 くじ ガチャ スリーブ ローダー デッキシールド 空箱 ストレージ"),
 });
@@ -48,6 +48,18 @@ export const apiCredentials = sqliteTable("api_credentials", {
   value: text("value").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
+
+/** ストアごとの国内送料（リサーチ画面で直した値を覚えておき、次回から使う） */
+export const storeShipping = sqliteTable(
+  "store_shipping",
+  {
+    platform: text("platform").notNull(),
+    shop: text("shop").notNull(),
+    shippingJpy: real("shipping_jpy").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.platform, t.shop] })],
+);
 
 export const feeProfiles = sqliteTable("fee_profiles", {
   id: integer("id").primaryKey({ autoIncrement: true }),

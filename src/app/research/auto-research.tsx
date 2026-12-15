@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { Bot, Check, ExternalLink, Loader2, Search, TriangleAlert } from "lucide-react";
-import { runKeywordResearch, saveResearchItem } from "@/app/actions";
+import { runKeywordResearch, saveResearchItem, updateShopShipping } from "@/app/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -35,6 +35,7 @@ export function AutoResearch({
   const [freeOnly, setFreeOnly] = useState(false);
   const [excludeWords, setExcludeWords] = useState(settings.excludeWords);
   const [noSingles, setNoSingles] = useState(true);
+  const [noDamaged, setNoDamaged] = useState(false);
   const [matchEach, setMatchEach] = useState(true);
   // AI の二重チェックは料金がかかるので、毎回オフから始めて確認してからオンにする
   const [aiVerify, setAiVerify] = useState(false);
@@ -63,6 +64,7 @@ export function AutoResearch({
           freeShippingOnly: freeOnly,
           excludeWords,
           excludeSingleCards: noSingles,
+          excludeDamaged: noDamaged,
           matchEach,
           aiVerify: aiVerify && configured.anthropic,
         }),
@@ -166,6 +168,15 @@ export function AutoResearch({
                 className="size-4 accent-[var(--accent)]"
               />
               シングルカード（「030/049」のような番号付き）を除く
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={noDamaged}
+                onChange={(e) => setNoDamaged(e.target.checked)}
+                className="size-4 accent-[var(--accent)]"
+              />
+              訳あり・外箱傷み・アウトレット品を除く
             </label>
             <label className={cn("flex items-center gap-1.5", !configured.ebay && "text-muted-foreground")}>
               <input
@@ -275,8 +286,8 @@ export function AutoResearch({
             <div>
               <h2 className="text-sm font-semibold">仕入れ候補と eBay の比較（利益が大きい順）</h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                仕入れ値は「商品代金＋国内送料」です。送料別で金額が分からない商品は、概算 {yen(data.estimatedShippingJpy)}{" "}
-                を足して計算しています（設定で変更できます）。必ずリンク先で実際の送料を確認してください。
+                仕入れ値は「商品代金＋国内送料」です。送料の金額は Yahoo!・楽天の API では取れないため、送料別の商品は概算 {yen(data.estimatedShippingJpy)}{" "}
+                で計算しています。商品ページで実際の送料を見て「送料を直す」を押すと、そのストアの送料として覚え、次回から自動で使います。
                 <br />
                 {data.matchedEach
                   ? `上位 ${data.matchedCount} 件は、商品ごとに eBay で同じ商品（JAN・型番）を探して価格を比べています。見つからない商品はキーワード全体の相場（信頼度「低」）です。`
@@ -321,6 +332,13 @@ export function AutoResearch({
                       condition={condition}
                       saved={saved.has(o.url)}
                       onSaved={() => setSaved((s) => new Set(s).add(o.url))}
+                      onRowsUpdated={(updated) =>
+                        setData((d) =>
+                          d
+                            ? { ...d, offers: d.offers.map((x) => updated.find((u) => u.url === x.url) ?? x) }
+                            : d,
+                        )
+                      }
                     />
                   ))}
                 </tbody>
@@ -435,13 +453,33 @@ function OfferRow({
   condition,
   saved,
   onSaved,
+  onRowsUpdated,
 }: {
   o: ResearchRow;
   data: ResearchResponse;
   condition: "new" | "used" | "any";
   saved: boolean;
   onSaved: () => void;
+  onRowsUpdated: (rows: ResearchRow[]) => void;
 }) {
+  const [shipEdit, setShipEdit] = useState<string | null>(null);
+  const [shipPending, startShip] = useTransition();
+  const [shipError, setShipError] = useState<string | null>(null);
+  const sameShop = (x: ResearchRow) => x.platform === o.platform && !!o.shop && x.shop === o.shop;
+  const saveShipping = (remember: boolean) =>
+    startShip(async () => {
+      setShipError(null);
+      const targets = remember && o.shop ? data.offers.filter(sameShop) : [o];
+      const res = await updateShopShipping({
+        rows: targets,
+        shippingJpy: Number(shipEdit),
+        weightG: data.weightG,
+        remember,
+      });
+      if ("error" in res) return setShipError(res.error);
+      onRowsUpdated(res.rows);
+      setShipEdit(null);
+    });
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const p = o.result.profitJpy;
@@ -472,13 +510,16 @@ function OfferRow({
               <Badge tone="accent">{o.platform === "rakuten" ? "楽天" : o.platform === "amazon" ? "Amazon" : "Yahoo!"}</Badge>
               {o.shop && <Badge>{o.shop}</Badge>}
               {o.condition === "used" && <Badge>中古</Badge>}
-              {o.shippingEstimated ? (
+              {o.shippingSource === "estimate" ? (
                 <Badge tone="warning">
-                  {o.shippingLabel ?? "送料別"}：概算 {yen(o.shippingUsedJpy)} で計算
+                  {o.shippingLabel ?? "送料別"}：概算 {yen(o.shippingUsedJpy)}（要確認）
                 </Badge>
+              ) : o.shippingSource === "store" ? (
+                <Badge>送料 {yen(o.shippingUsedJpy)}（このストアの登録値）</Badge>
               ) : (
                 <Badge>{o.shippingLabel ?? "送料無料"}</Badge>
               )}
+              {o.damaged && <Badge tone="negative">訳あり・箱傷み？（新品で出品できない可能性）</Badge>}
               {!o.inStock && <Badge tone="negative">在庫切れ</Badge>}
               {o.isTarget && <Badge tone="positive">狙い目</Badge>}
               {o.ai && <AiBadge v={o.ai} />}
@@ -491,8 +532,48 @@ function OfferRow({
         <div className="font-mono font-medium tabular-nums">{yen(o.totalCostJpy)}</div>
         <div className="text-[11px] text-muted-foreground tabular-nums">
           商品 {yen(o.priceJpy)} ＋ 送料 {yen(o.shippingUsedJpy)}
-          {o.shippingEstimated && <span className="text-warning">（概算）</span>}
+          {o.shippingSource === "estimate" && <span className="text-warning">（概算）</span>}
+          {o.shippingSource === "store" && <span>（登録値）</span>}
         </div>
+        {o.shippingSource !== "api" &&
+          (shipEdit === null ? (
+            <button
+              type="button"
+              className="text-[11px] text-accent hover:underline"
+              onClick={() => setShipEdit(String(o.shippingUsedJpy))}
+              title="商品ページで見た送料を入れると、純利益を計算し直します"
+            >
+              送料を直す
+            </button>
+          ) : (
+            <div className="mt-1 flex flex-col items-end gap-1">
+              <div className="flex items-center gap-1">
+                <span className="text-[11px] text-muted-foreground">送料</span>
+                <Input
+                  type="number"
+                  value={shipEdit}
+                  onChange={(e) => setShipEdit(e.target.value)}
+                  className="h-7 w-20 text-right text-xs"
+                  autoFocus
+                />
+                <span className="text-[11px] text-muted-foreground">円</span>
+              </div>
+              <div className="flex gap-1">
+                {o.shop && (
+                  <Button type="button" size="sm" disabled={shipPending} onClick={() => saveShipping(true)}>
+                    このストアは次回もこの送料
+                  </Button>
+                )}
+                <Button type="button" size="sm" variant="outline" disabled={shipPending} onClick={() => saveShipping(false)}>
+                  この商品だけ
+                </Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setShipEdit(null)}>
+                  やめる
+                </Button>
+              </div>
+              {shipError && <span className="text-[11px] text-negative">{shipError}</span>}
+            </div>
+          ))}
       </td>
       <td className="px-3 py-2.5 whitespace-nowrap">
         {canSave ? (
@@ -577,7 +658,7 @@ function OfferRow({
                   ebayImageUrl: sample?.imageUrl ?? null,
                   competitorCount: m.method === "keyword" ? (data.ebay?.jpCompetitors ?? null) : null,
                   weightG: data.weightG,
-                  memo: `自動リサーチ／eBay ${MATCH_LABEL[m.method]}${m.query ? `「${m.query}」` : ""} ${usd(m.basisUsd)}（${m.count}件・信頼度${CONFIDENCE_LABEL[m.confidence]}）${o.ai ? `／AI：${o.ai.reason}` : ""}${o.shippingEstimated ? `／国内送料は概算 ${yen(o.shippingUsedJpy)}（要確認）` : ""}`,
+                  memo: `自動リサーチ／eBay ${MATCH_LABEL[m.method]}${m.query ? `「${m.query}」` : ""} ${usd(m.basisUsd)}（${m.count}件・信頼度${CONFIDENCE_LABEL[m.confidence]}）${o.ai ? `／AI：${o.ai.reason}` : ""}${o.shippingEstimated ? `／国内送料は概算 ${yen(o.shippingUsedJpy)}（要確認）` : ""}${o.damaged ? "／訳あり・箱傷みの可能性" : ""}`,
                 });
                 if (res.error) setError(res.error);
                 else onSaved();

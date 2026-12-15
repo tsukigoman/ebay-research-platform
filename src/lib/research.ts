@@ -1,6 +1,7 @@
 import "server-only";
 import { AI_MODELS, DEFAULT_AI_MODEL, verifyMatch, type AiModelId, type AiVerdict } from "./ai-verify";
 import { getCredentials } from "./credentials";
+import { getStoreShippingMap, lookupStoreShipping } from "./store-shipping";
 import { getSettingsBundle } from "./data";
 import { getEbayToken, quantile, searchEbay, type EbayListing } from "./integrations/ebay";
 import { getAmazonToken, searchAmazon } from "./integrations/amazon";
@@ -43,6 +44,8 @@ export type ResearchInput = {
   excludeWords?: string;
   /** 「030/049」のようなカード番号付き（シングルカード）を除く */
   excludeSingleCards?: boolean;
+  /** 訳あり・箱傷み・アウトレット品を除く */
+  excludeDamaged?: boolean;
 };
 
 /** 1回のリサーチで1商品ずつ照合する上限（eBay API の回数を使いすぎないため） */
@@ -82,11 +85,24 @@ export type EbayMarket = {
   samples: EbayListing[];
 };
 
+/** 国内送料の出どころ：API（送料無料・込み）／ストアごとに覚えた値／概算 */
+export type ShippingSource = "api" | "store" | "estimate";
+
+/** 新品として eBay に出せない可能性がある「訳あり・箱傷み」などの言葉 */
+const DAMAGED =
+  /外箱(?:傷|キズ|潰|つぶれ|ダメージ|難|凹|へこみ|破れ|汚れ)|箱(?:傷み|潰れ|つぶれ|ダメージ|破れ|へこみ|凹み)|訳あり|わけあり|ワケあり|訳アリ|アウトレット|難あり|難有|展示品|開封済|開封品|ジャンク|B級品|傷あり|キズあり|汚れあり|現状品/;
+export function looksDamaged(title: string): boolean {
+  return DAMAGED.test(title.normalize("NFKC"));
+}
+
 export type ResearchRow = JapanOffer & {
   /** 計算に使った国内送料（送料別で金額が分からないときは概算） */
   shippingUsedJpy: number;
   /** 国内送料が概算かどうか */
   shippingEstimated: boolean;
+  shippingSource: ShippingSource;
+  /** 訳あり・箱傷み・アウトレットなど（新品で出せない可能性） */
+  damaged: boolean;
   /** 本当の仕入れ値（商品代金＋国内送料） */
   totalCostJpy: number;
   /** eBay の同じ商品との照合結果 */
@@ -255,7 +271,13 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
   // 送料別で金額が分からない商品は、0円ではなく設定の概算送料を足して計算する
   const estShip = settings.defaultDomesticShippingJpy;
   const excludeWords = input.excludeWords ?? settings.excludeWords;
-  const shipOf = (o: JapanOffer) => o.shippingJpy ?? estShip;
+  const storeShip = getStoreShippingMap();
+  const shippingFor = (o: JapanOffer): { jpy: number; source: ShippingSource } => {
+    if (o.shippingJpy !== null) return { jpy: o.shippingJpy, source: "api" };
+    const s = lookupStoreShipping(storeShip, o.platform, o.shop);
+    return s !== null ? { jpy: s, source: "store" } : { jpy: estShip, source: "estimate" };
+  };
+  const shipOf = (o: JapanOffer) => shippingFor(o).jpy;
   const kept = offers.filter(
     (o) =>
       o.priceJpy > 0 &&
@@ -263,6 +285,7 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
       (!freeOnly || o.shippingJpy === 0) &&
       !hasExcludedWord(o.title, excludeWords) &&
       !(input.excludeSingleCards && looksLikeSingleCard(o.title)) &&
+      !(input.excludeDamaged && looksDamaged(o.title)) &&
       (input.condition === "any" || o.condition === input.condition) &&
       (input.requireAllWords === false || matchesAllWords(o.title, jp)),
   );
@@ -346,40 +369,9 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
     }
   }
 
-  const buildRow = (o: JapanOffer, match: EbayMatch, ai: AiVerdict | null = null): ResearchRow => {
-    const shippingUsedJpy = shipOf(o);
-    const result = calculateProfit(
-      {
-        priceUsd: match.basisUsd ?? 0,
-        shippingChargedUsd: 0,
-        sourcePriceJpy: o.priceJpy,
-        domesticShippingJpy: shippingUsedJpy,
-        weightG,
-        lengthCm: 0,
-        widthCm: 0,
-        heightCm: 0,
-        taxCreditRatio: 1,
-      },
-      fee,
-      settings,
-      svc?.tiers ?? [],
-    );
-    const rejected = ai?.verdict === "different";
-    return {
-      ...o,
-      shippingUsedJpy,
-      shippingEstimated: o.shippingJpy === null,
-      totalCostJpy: o.priceJpy + shippingUsedJpy,
-      match,
-      ai,
-      result: match.basisUsd == null ? { ...result, profitJpy: null, marginPct: null, roiPct: null } : result,
-      isTarget:
-        !rejected &&
-        match.basisUsd != null &&
-        o.inStock &&
-        isTarget(result.profitJpy, result.marginPct, settings.targetMinProfit, settings.targetMinMargin),
-    };
-  };
+  const ctx: RowContext = { fee, tiers: svc?.tiers ?? [], settings, weightG };
+  const buildRow = (o: JapanOffer, match: EbayMatch, ai: AiVerdict | null = null): ResearchRow =>
+    makeRow(o, match, ai, shippingFor(o), ctx);
   // AI で「別商品」と判定されたものは下へ。それ以外は利益順、利益が出せないときは仕入れ値の高い順
   const sortRows = (rows: ResearchRow[]) =>
     rows.sort(
@@ -451,4 +443,73 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
     matchedCount,
     aiChecked,
   };
+}
+
+type RowContext = {
+  fee: Parameters<typeof calculateProfit>[1];
+  tiers: Parameters<typeof calculateProfit>[3];
+  settings: ReturnType<typeof getSettingsBundle>["settings"];
+  weightG: number;
+};
+
+function makeRow(
+  o: JapanOffer,
+  match: EbayMatch,
+  ai: AiVerdict | null,
+  shipping: { jpy: number; source: ShippingSource },
+  ctx: RowContext,
+): ResearchRow {
+  const { settings } = ctx;
+  const result = calculateProfit(
+    {
+      priceUsd: match.basisUsd ?? 0,
+      shippingChargedUsd: 0,
+      sourcePriceJpy: o.priceJpy,
+      domesticShippingJpy: shipping.jpy,
+      weightG: ctx.weightG,
+      lengthCm: 0,
+      widthCm: 0,
+      heightCm: 0,
+      taxCreditRatio: 1,
+    },
+    ctx.fee,
+    settings,
+    ctx.tiers,
+  );
+  const rejected = ai?.verdict === "different";
+  const damaged = looksDamaged(o.title);
+  return {
+    ...o,
+    shippingUsedJpy: shipping.jpy,
+    shippingEstimated: shipping.source === "estimate",
+    shippingSource: shipping.source,
+    damaged,
+    totalCostJpy: o.priceJpy + shipping.jpy,
+    match,
+    ai,
+    result: match.basisUsd == null ? { ...result, profitJpy: null, marginPct: null, roiPct: null } : result,
+    isTarget:
+      !rejected &&
+      !damaged &&
+      match.basisUsd != null &&
+      o.inStock &&
+      isTarget(result.profitJpy, result.marginPct, settings.targetMinProfit, settings.targetMinMargin),
+  };
+}
+
+/**
+ * リサーチ画面で国内送料を直したときに、その行（と同じストアの行）を計算し直す。
+ * 送料は API では取れないため、ユーザーが商品ページで見た金額を入れてもらう。
+ */
+export function recalcRowsWithShipping(rows: ResearchRow[], shippingJpy: number, weightG: number): ResearchRow[] {
+  const bundle = getSettingsBundle();
+  const { settings } = bundle;
+  const fee = bundle.feeProfiles.find((f) => f.id === settings.defaultFeeProfileId) ?? bundle.feeProfiles[0];
+  const svc =
+    bundle.shippingServices.find((s) => s.id === settings.defaultShippingServiceId) ?? bundle.shippingServices[0];
+  const ctx: RowContext = { fee, tiers: svc?.tiers ?? [], settings, weightG: weightG > 0 ? weightG : settings.defaultWeightG };
+  return rows.map((r) => {
+    if (r.shippingSource === "api") return r; // 送料無料・送料込みはそのまま
+    return makeRow(r, r.match, r.ai, { jpy: shippingJpy, source: "store" }, ctx);
+  });
 }
