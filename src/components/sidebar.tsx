@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
+import { APP_RELEASED, APP_VERSION } from "@/lib/version";
 import { useSyncExternalStore } from "react";
 import { Bell, Calculator, LayoutList, Monitor, Moon, Search, Settings, Sun } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -73,6 +74,9 @@ export function Sidebar() {
           </button>
         ))}
       </div>
+      <p className="px-4 pb-3 text-[10px] text-muted-foreground" title="更新したら、この番号が新しくなっているか確認してください">
+        バージョン {APP_VERSION}（{APP_RELEASED}）
+      </p>
     </aside>
   );
 }

@@ -33,6 +33,8 @@ export function AutoResearch({
   const [minPrice, setMinPrice] = useState("");
   const [allWords, setAllWords] = useState(true);
   const [freeOnly, setFreeOnly] = useState(false);
+  const [excludeWords, setExcludeWords] = useState(settings.excludeWords);
+  const [noSingles, setNoSingles] = useState(true);
   const [matchEach, setMatchEach] = useState(true);
   // AI の二重チェックは料金がかかるので、毎回オフから始めて確認してからオンにする
   const [aiVerify, setAiVerify] = useState(false);
@@ -59,6 +61,8 @@ export function AutoResearch({
           minPriceJpy: Number(minPrice) || undefined,
           requireAllWords: allWords,
           freeShippingOnly: freeOnly,
+          excludeWords,
+          excludeSingleCards: noSingles,
           matchEach,
           aiVerify: aiVerify && configured.anthropic,
         }),
@@ -128,6 +132,13 @@ export function AutoResearch({
           >
             <Input type="number" value={minPrice} onChange={(e) => setMinPrice(e.target.value)} placeholder="自動" />
           </Field>
+          <Field
+            label="除外するワード（スペース区切り）"
+            hint="商品名にこの言葉が入っている商品を除きます（オリパ・福袋・付属品など）。いつもの値は設定画面で変えられます"
+            className="md:col-span-5"
+          >
+            <Input value={excludeWords} onChange={(e) => setExcludeWords(e.target.value)} placeholder="例: オリパ 福袋 スリーブ" />
+          </Field>
           <div className="flex flex-wrap items-center gap-4 text-sm md:col-span-5">
             <label className="flex items-center gap-1.5">
               <input
@@ -146,6 +157,15 @@ export function AutoResearch({
                 className="size-4 accent-[var(--accent)]"
               />
               送料無料の商品だけ
+            </label>
+            <label className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={noSingles}
+                onChange={(e) => setNoSingles(e.target.checked)}
+                className="size-4 accent-[var(--accent)]"
+              />
+              シングルカード（「030/049」のような番号付き）を除く
             </label>
             <label className={cn("flex items-center gap-1.5", !configured.ebay && "text-muted-foreground")}>
               <input
@@ -269,7 +289,7 @@ export function AutoResearch({
               {data.offers.length} 件
               {(data.excluded > 0 || data.minPriceJpy > 0) && (
                 <span className="block text-[11px]">
-                  {data.minPriceJpy > 0 ? `送料込み ${yen(data.minPriceJpy)} 未満・` : ""}キーワード不一致などで {data.excluded} 件を除外
+                  {data.minPriceJpy > 0 ? `送料込み ${yen(data.minPriceJpy)} 未満・` : ""}除外ワード・キーワード不一致などで {data.excluded} 件を除外
                 </span>
               )}
             </span>

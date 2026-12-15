@@ -361,6 +361,13 @@ function ResearchDefaults({ settings }: { settings: AppSettings }) {
             <Input name="defaultDomesticShippingJpy" type="number" defaultValue={settings.defaultDomesticShippingJpy} />
           </Field>
           <Field
+            label="除外するワード（いつもの値）"
+            hint="自動リサーチで、商品名にこの言葉が入っている商品を除きます。スペース区切り"
+            className="md:col-span-3"
+          >
+            <Input name="excludeWords" defaultValue={settings.excludeWords} />
+          </Field>
+          <Field
             label="AI 調査員のモデル"
             hint="二重チェックに使う Claude のモデル。正確さと料金のバランスで選んでください（1回のリサーチで最大20件チェック）"
           >

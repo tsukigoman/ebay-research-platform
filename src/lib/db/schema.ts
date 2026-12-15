@@ -39,6 +39,7 @@ export const settings = sqliteTable("settings", {
   ebayPriceBasis: text("ebay_price_basis", { enum: ["p25", "median"] }).notNull().default("p25"),
   defaultDomesticShippingJpy: real("default_domestic_shipping_jpy").notNull().default(600),
   aiVerifyModel: text("ai_verify_model").notNull().default("claude-opus-5-5"),
+  excludeWords: text("exclude_words").notNull().default("オリパ 福袋 くじ ガチャ スリーブ ローダー デッキシールド 空箱 ストレージ"),
 });
 
 /** API キー（この PC の DB にだけ保存。画面には伏せ字で表示） */
