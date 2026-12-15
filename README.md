@@ -15,8 +15,8 @@
 
 ### 1. 準備（最初の1回だけ）
 
-1. [Node.js のダウンロードページ](https://nodejs.org/ja/download) で **バージョン 24（LTS）** の Windows インストーラー（.msi）をダウンロードしてインストールします（設定はすべて「次へ」で大丈夫です）。
-   > バージョン 24 を指定しているのは、データベース部品が対応済みのバージョンだからです。新しすぎる版（26 など）だと setup.bat が失敗することがあります。
+1. [Node.js のダウンロードページ](https://nodejs.org/ja/download) で **LTS 版（バージョン 24 推奨）** の Windows インストーラー（.msi）をダウンロードしてインストールします（設定はすべて「次へ」で大丈夫です）。
+   > データベースは Node.js に組み込まれた SQLite を使うので、Python や Visual Studio は不要です。バージョン 22.13 以上なら動きます（26 でも可）。
 2. GitHub のこのリポジトリのページで、緑の **Code** ボタン → **Download ZIP** を押してダウンロードします。
 3. ZIP を右クリック →「すべて展開」で、**`C:\ebay-research`** に展開します。
    > 「ドキュメント」や「デスクトップ」は OneDrive と同期していることが多く、データのファイルが壊れる原因になるので避けてください。
@@ -29,7 +29,7 @@
 
 ### 3. 起動
 
-**`start.bat`** をダブルクリックすると、黒いウィンドウが開き、少ししてブラウザで `http://localhost:3000` が開きます。
+**`start.bat`** をダブルクリックすると、黒いウィンドウが開き、少ししてブラウザで `http://127.0.0.1:3000` が開きます。
 
 - 黒いウィンドウを閉じるとアプリも止まります。使い終わったら閉じて大丈夫です。
 - アプリはこの PC からだけ開けます（同じ Wi-Fi の他の人からは開けません）。
@@ -46,15 +46,15 @@
 
 ```bash
 npm install
-npm run dev      # 開発サーバー http://localhost:3000
+npm run dev      # 開発サーバー http://127.0.0.1:3000
 npm test         # 利益計算のテスト
 npm run build
 ```
 
-- Next.js 16（App Router）/ TypeScript / Tailwind CSS v4 / TanStack Table v9 / SQLite（better-sqlite3 + Drizzle ORM）
+- Next.js 16（App Router）/ TypeScript / Tailwind CSS v4 / TanStack Table v9 / SQLite（Node.js 組み込みの `node:sqlite` + Drizzle ORM。`src/lib/db/sqlite.ts` で Drizzle の better-sqlite3 用セッションに合わせている）
 - 利益計算：`src/lib/profit.ts`（仕様：`.claude/skills/profit-logic/SKILL.md`）
 - DB スキーマ：`src/lib/db/schema.ts`。構造の変更は `src/lib/db/index.ts` の `MIGRATIONS` 配列の末尾に SQL を追加する（起動時に未適用分だけ実行）
-- Node.js 24 LTS 推奨（`.nvmrc`）
+- Node.js 22.13 以上（24 LTS 推奨、`.nvmrc`）。ネイティブ部品のビルドは不要
 
 ## 今後のフェーズ
 
