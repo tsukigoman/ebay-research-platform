@@ -1,9 +1,12 @@
 import "server-only";
-import Database from "better-sqlite3";
-import { drizzle } from "drizzle-orm/better-sqlite3";
+import { BetterSQLiteSession } from "drizzle-orm/better-sqlite3/session";
+import { BaseSQLiteDatabase, SQLiteSyncDialect } from "drizzle-orm/sqlite-core";
+import { SqliteDatabase } from "./sqlite";
 import fs from "node:fs";
 import path from "node:path";
 import * as schema from "./schema";
+
+type RunResult = { changes: number; lastInsertRowid: number | bigint };
 
 /**
  * マイグレーション（DB構造の変更履歴）。PRAGMA user_version で適用済みの番号を管理する。
@@ -87,7 +90,7 @@ UPDATE settings SET market_rate = fx_rate, market_rate_at_review = fx_rate,
 `,
 ];
 
-function migrate(sqlite: Database.Database) {
+function migrate(sqlite: SqliteDatabase) {
   const current = sqlite.pragma("user_version", { simple: true }) as number;
   for (let v = current; v < MIGRATIONS.length; v++) {
     sqlite.transaction(() => {
@@ -97,7 +100,7 @@ function migrate(sqlite: Database.Database) {
   }
 }
 
-function seed(sqlite: Database.Database) {
+function seed(sqlite: SqliteDatabase) {
   const has = sqlite.prepare("SELECT COUNT(*) AS c FROM settings").get() as { c: number };
   if (has.c > 0) return;
   const tx = sqlite.transaction(() => {
@@ -136,13 +139,18 @@ function dbFile() {
 function open() {
   const file = dbFile();
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const sqlite = new Database(file);
+  const sqlite = new SqliteDatabase(file);
   sqlite.pragma("busy_timeout = 5000");
   sqlite.pragma("journal_mode = WAL");
   sqlite.pragma("foreign_keys = ON");
   migrate(sqlite);
   seed(sqlite);
-  return { sqlite, orm: drizzle(sqlite, { schema }) };
+  // Drizzle の better-sqlite3 用セッションに、互換ラッパー経由で node:sqlite を渡す
+  // （drizzle-orm/better-sqlite3 の入口は better-sqlite3 本体を読み込むため使わない）
+  const dialect = new SQLiteSyncDialect();
+  const session = new BetterSQLiteSession(sqlite as never, dialect, undefined, {});
+  const orm = new BaseSQLiteDatabase("sync", dialect, session, undefined) as BaseSQLiteDatabase<"sync", RunResult>;
+  return { sqlite, orm };
 }
 
 /** オンラインバックアップ（アプリ起動中でも安全に、WAL の内容も含めて1ファイルに保存） */
@@ -151,7 +159,7 @@ export async function backupDatabase(): Promise<string> {
   fs.mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
   const dest = path.join(dir, `app-${stamp}.db`);
-  await rawSqlite().backup(dest);
+  rawSqlite().backupTo(dest);
   return dest;
 }
 

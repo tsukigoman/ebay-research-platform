@@ -10,7 +10,7 @@
 
 ## 3. 推奨技術スタック（モダン・個人運用向け）
 - Frontend: Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui, TanStack Table (高度なソート・フィルタ用), Lucide Icons
-- Backend / DB: Next.js API Routes (または Python FastAPI) + SQLite (Prisma または Drizzle ORM) ※ローカル〜小規模VPSで完結しやすく保守が容易な構成
+- Backend / DB: Next.js API Routes (または Python FastAPI) + SQLite (Prisma または Drizzle ORM。実装は Node.js 組み込みの node:sqlite + Drizzle) ※ローカル〜小規模VPSで完結しやすく保守が容易な構成
 - 定期実行・監視: Node-cron または Python スケジューラー（在庫切れ・価格変動アラート用）
 
 ## 4. 参照すべきスキル
