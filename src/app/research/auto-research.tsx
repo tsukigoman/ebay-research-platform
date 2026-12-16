@@ -13,6 +13,7 @@ import { Field, Input, Select } from "@/components/ui/input";
 import type { ResearchResponse, ResearchRow } from "@/lib/research";
 import { CONFIDENCE_LABEL, MATCH_LABEL } from "@/lib/matching";
 import { pickSameProducts } from "@/lib/pickup";
+import { compareQuantity, SUSPICIOUS_MARGIN_PCT } from "@/lib/quantity";
 import { AI_MODELS } from "@/lib/ai-models";
 import type { AiVerdict } from "@/lib/ai-verify";
 import type { AppSettings } from "@/lib/types";
@@ -285,7 +286,15 @@ export function AutoResearch({
         </div>
       )}
 
-      {data && <SameProductPickup data={data} condition={condition} fxRate={settings.fxRate} />}
+      {data && (
+        <SameProductPickup
+          data={data}
+          condition={condition}
+          fxRate={settings.fxRate}
+          saved={saved}
+          onSaved={(url, info) => setSaved((s) => new Map(s).set(url, info))}
+        />
+      )}
 
       {data?.ebay && <EbayMarketCard m={data.ebay} />}
 
@@ -363,7 +372,19 @@ export function AutoResearch({
 }
 
 /** eBay にも同じ商品（JAN・型番一致、AI 判定）があったものだけを上にまとめて表示する */
-function SameProductPickup({ data, condition, fxRate }: { data: ResearchResponse; condition: Cond; fxRate: number }) {
+function SameProductPickup({
+  data,
+  condition,
+  fxRate,
+  saved,
+  onSaved,
+}: {
+  data: ResearchResponse;
+  condition: Cond;
+  fxRate: number;
+  saved: Map<string, SavedInfo>;
+  onSaved: (url: string, info: SavedInfo) => void;
+}) {
   const picks = pickSameProducts(data.offers);
   return (
     <Card className="overflow-hidden border-positive/40 bg-positive/[0.03]">
@@ -390,7 +411,15 @@ function SameProductPickup({ data, condition, fxRate }: { data: ResearchResponse
       ) : (
         <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
           {picks.map((o) => (
-            <PickupCard key={o.url} o={o} condition={condition} fxRate={fxRate} />
+            <PickupCard
+              key={o.url}
+              o={o}
+              data={data}
+              condition={condition}
+              fxRate={fxRate}
+              saved={saved.get(o.url) ?? null}
+              onSaved={(info) => onSaved(o.url, info)}
+            />
           ))}
         </div>
       )}
@@ -400,7 +429,21 @@ function SameProductPickup({ data, condition, fxRate }: { data: ResearchResponse
 
 type Cond = "new" | "used" | "any";
 
-function PickupCard({ o, condition, fxRate }: { o: ResearchRow; condition: Cond; fxRate: number }) {
+function PickupCard({
+  o,
+  data,
+  condition,
+  fxRate,
+  saved,
+  onSaved,
+}: {
+  o: ResearchRow;
+  data: ResearchResponse;
+  condition: Cond;
+  fxRate: number;
+  saved: SavedInfo | null;
+  onSaved: (info: SavedInfo) => void;
+}) {
   const m = o.match;
   const r = o.result;
   const p = r.profitJpy;
@@ -426,6 +469,7 @@ function PickupCard({ o, condition, fxRate }: { o: ResearchRow; condition: Cond;
             {o.damaged && <Badge tone="negative">訳あり・箱傷み？</Badge>}
             {!o.inStock && <Badge tone="negative">在庫切れ</Badge>}
           </div>
+          <Cautions o={o} />
         </div>
       </div>
       <dl className="grid grid-cols-3 gap-2 text-center">
@@ -455,7 +499,7 @@ function PickupCard({ o, condition, fxRate }: { o: ResearchRow; condition: Cond;
           <dd className="text-[10px] text-muted-foreground tabular-nums">利益率 {pctFmt(r.marginPct)}</dd>
         </div>
       </dl>
-      <div className="flex items-center gap-3 text-[11px] whitespace-nowrap">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] whitespace-nowrap">
         {m.sample?.url && (
           <a href={m.sample.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-accent hover:underline" title={m.sample.title}>
             <ExternalLink className="size-3" />
@@ -485,6 +529,121 @@ function PickupCard({ o, condition, fxRate }: { o: ResearchRow; condition: Cond;
         )}
         <span className="ml-auto text-muted-foreground">{m.count}件から計算</span>
       </div>
+      <div className="border-t pt-2">
+        <SaveButton o={o} data={data} condition={condition} saved={saved} onSaved={onSaved} align="start" />
+      </div>
+    </div>
+  );
+}
+
+/** 数量違い（10パック⇔BOX など）と、うますぎる利益率の注意 */
+function cautionsFor(o: ResearchRow): { qty: string | null; margin: string | null } {
+  const titles = o.match.listings.length ? o.match.listings.map((l) => l.title) : o.match.sample ? [o.match.sample.title] : [];
+  const qty = o.match.basisUsd != null ? (compareQuantity(o.title, titles)?.message ?? null) : null;
+  const mg = o.result.marginPct;
+  const margin =
+    o.match.basisUsd != null && mg != null && mg >= SUSPICIOUS_MARGIN_PCT
+      ? `利益率 ${mg.toFixed(1)}% は高すぎるかもしれません。数量・セット内容・言語版が同じか必ず確認してください`
+      : null;
+  return { qty, margin };
+}
+
+function Cautions({ o }: { o: ResearchRow }) {
+  const { qty, margin } = cautionsFor(o);
+  if (!qty && !margin) return null;
+  return (
+    <div className="mt-1 flex max-w-[460px] flex-col gap-0.5 text-[11px] leading-snug font-medium text-negative">
+      {qty && (
+        <p className="flex items-start gap-1">
+          <TriangleAlert className="mt-px size-3 shrink-0" />
+          注意：{qty}
+        </p>
+      )}
+      {margin && (
+        <p className="flex items-start gap-1">
+          <TriangleAlert className="mt-px size-3 shrink-0" />
+          要確認：{margin}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** 「保存した商品」に保存するボタン（一覧表の行と、上の緑の欄のカードで共通） */
+function SaveButton({
+  o,
+  data,
+  condition,
+  saved,
+  onSaved,
+  align = "end",
+}: {
+  o: ResearchRow;
+  data: ResearchResponse;
+  condition: Cond;
+  saved: SavedInfo | null;
+  onSaved: (info: SavedInfo) => void;
+  align?: "start" | "end";
+}) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const m = o.match;
+  const sample = m.sample;
+  const canSave = m.basisUsd != null;
+  return (
+    <div className={cn("flex flex-col gap-0.5", align === "end" ? "items-end" : "items-start")}>
+    {saved ? (
+      <span className={cn("inline-flex flex-col gap-0.5 text-xs", align === "end" ? "items-end" : "items-start")}>
+        <span className="inline-flex items-center gap-1 text-positive">
+          <Check className="size-3.5" />
+          保存済み
+        </span>
+        {saved.status && (
+          <Badge tone={saved.status === "profit_ok" ? "positive" : saved.status === "excluded" ? "negative" : "warning"}>
+            {STATUS_LABEL[saved.status]}
+          </Badge>
+        )}
+        {saved.note && <span className="max-w-[160px] text-[10px] whitespace-normal text-muted-foreground">{saved.note}</span>}
+      </span>
+    ) : (
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={pending || !canSave}
+        title={canSave ? "「保存した商品」に保存" : "eBay の相場が取れていないため保存できません"}
+        onClick={() =>
+          start(async () => {
+            setError(null);
+            const res = await saveResearchItem({
+              title: o.title,
+              condition: condition === "used" ? "used" : o.condition,
+              platform: o.platform,
+              sourceUrl: o.url,
+              sourceImageUrl: o.imageUrl,
+              sourcePriceJpy: o.priceJpy,
+              domesticShippingJpy: o.shippingUsedJpy,
+              inStock: o.inStock,
+              ebayPriceUsd: m.basisUsd!,
+              ebayUrl: sample?.url || (m.query ? `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(m.query)}` : null),
+              ebayImageUrl: sample?.imageUrl ?? null,
+              competitorCount: m.method === "keyword" ? (data.ebay?.jpCompetitors ?? null) : null,
+              weightG: data.weightG,
+              jan: o.jan ?? (m.method === "jan" ? m.query : null),
+              ebayQuery: m.query,
+              matchMethod: m.method,
+              matchConfidence: m.confidence,
+              ai: o.ai ? { verdict: o.ai.verdict, reason: o.ai.reason } : null,
+              memo: `自動リサーチ／eBay ${MATCH_LABEL[m.method]}${m.query ? `「${m.query}」` : ""} ${usd(m.basisUsd)}（${m.count}件・信頼度${CONFIDENCE_LABEL[m.confidence]}）${o.ai ? `／AI：${o.ai.reason}` : ""}${o.shippingEstimated ? `／国内送料は概算 ${yen(o.shippingUsedJpy)}（要確認）` : ""}${o.damaged ? "／訳あり・箱傷みの可能性" : ""}${cautionsFor(o).qty ? `／${cautionsFor(o).qty}` : ""}`,
+            });
+            if (res.error) setError(res.error);
+            else onSaved({ status: res.status ?? null, note: res.note ?? null });
+          })
+        }
+      >
+        保存
+      </Button>
+    )}
+    {error && <div className="mt-1 text-[11px] text-negative">{error}</div>}
     </div>
   );
 }
@@ -623,8 +782,6 @@ function OfferRow({
       onRowsUpdated(res.rows);
       setShipEdit(null);
     });
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
   const p = o.result.profitJpy;
   const m = o.match;
   const canSave = m.basisUsd != null;
@@ -669,6 +826,7 @@ function OfferRow({
               {o.ai && <AiBadge v={o.ai} />}
             </div>
             {o.ai && o.ai.reason && <p className="mt-1 max-w-[420px] text-[11px] text-muted-foreground">AI：{o.ai.reason}</p>}
+            <Cautions o={o} />
           </div>
         </div>
       </td>
@@ -794,58 +952,7 @@ function OfferRow({
       </td>
       <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap tabular-nums">{canSave ? pctFmt(r.marginPct) : "—"}</td>
       <td className="px-3 py-2.5 text-right whitespace-nowrap">
-        {saved ? (
-          <span className="inline-flex flex-col items-end gap-0.5 text-xs">
-            <span className="inline-flex items-center gap-1 text-positive">
-              <Check className="size-3.5" />
-              保存済み
-            </span>
-            {saved.status && (
-              <Badge tone={saved.status === "profit_ok" ? "positive" : saved.status === "excluded" ? "negative" : "warning"}>
-                {STATUS_LABEL[saved.status]}
-              </Badge>
-            )}
-            {saved.note && <span className="max-w-[160px] text-[10px] whitespace-normal text-muted-foreground">{saved.note}</span>}
-          </span>
-        ) : (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={pending || !canSave}
-            title={canSave ? "「保存した商品」に保存" : "eBay の相場が取れていないため保存できません"}
-            onClick={() =>
-              start(async () => {
-                setError(null);
-                const res = await saveResearchItem({
-                  title: o.title,
-                  condition: condition === "used" ? "used" : o.condition,
-                  platform: o.platform,
-                  sourceUrl: o.url,
-                  sourceImageUrl: o.imageUrl,
-                  sourcePriceJpy: o.priceJpy,
-                  domesticShippingJpy: o.shippingUsedJpy,
-                  inStock: o.inStock,
-                  ebayPriceUsd: m.basisUsd!,
-                  ebayUrl: sample?.url || (m.query ? `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(m.query)}` : null),
-                  ebayImageUrl: sample?.imageUrl ?? null,
-                  competitorCount: m.method === "keyword" ? (data.ebay?.jpCompetitors ?? null) : null,
-                  weightG: data.weightG,
-                  jan: o.jan ?? (m.method === "jan" ? m.query : null),
-                  ebayQuery: m.query,
-                  matchMethod: m.method,
-                  matchConfidence: m.confidence,
-                  ai: o.ai ? { verdict: o.ai.verdict, reason: o.ai.reason } : null,
-                  memo: `自動リサーチ／eBay ${MATCH_LABEL[m.method]}${m.query ? `「${m.query}」` : ""} ${usd(m.basisUsd)}（${m.count}件・信頼度${CONFIDENCE_LABEL[m.confidence]}）${o.ai ? `／AI：${o.ai.reason}` : ""}${o.shippingEstimated ? `／国内送料は概算 ${yen(o.shippingUsedJpy)}（要確認）` : ""}${o.damaged ? "／訳あり・箱傷みの可能性" : ""}`,
-                });
-                if (res.error) setError(res.error);
-                else onSaved({ status: res.status ?? null, note: res.note ?? null });
-              })
-            }
-          >
-            保存
-          </Button>
-        )}
-        {error && <div className="mt-1 text-[11px] text-negative">{error}</div>}
+        <SaveButton o={o} data={data} condition={condition} saved={saved} onSaved={onSaved} />
       </td>
     </tr>
     {showFlow && canSave && (
