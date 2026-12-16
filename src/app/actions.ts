@@ -797,3 +797,30 @@ export async function testNotify(): Promise<{ ok: boolean; message: string }> {
   if (!r.sent.length && !r.errors.length) return { ok: false, message: "通知先が未設定です。Gmail か Discord を入れて保存してください" };
   return { ok: r.errors.length === 0, message: [r.sent.length ? `送信しました：${r.sent.join("・")}` : null, ...r.errors].filter(Boolean).join(" / ") };
 }
+
+// ───────────── 仕入れの準備（購入は人が行う） ─────────────
+
+export async function recheckSupplierNow(productId: number) {
+  const { recheckSupplier } = await import("@/lib/purchase");
+  const r = await recheckSupplier(Number(productId));
+  refresh();
+  return r;
+}
+
+export async function markPurchasedAction(
+  productId: number,
+  i: { priceJpy: number; shippingJpy: number; supplierOrderNo: string; memo: string; supplierUrl: string },
+): Promise<ActionResult & { profitJpy?: number | null }> {
+  const { markPurchased } = await import("@/lib/purchase");
+  const url = String(i.supplierUrl ?? "").trim();
+  if (url && !/^https:\/\//.test(url)) return { error: "仕入れ先の URL は https:// から始めてください" };
+  const r = markPurchased(Number(productId), {
+    priceJpy: Math.round(Number(i.priceJpy)),
+    shippingJpy: Math.max(0, Math.round(Number(i.shippingJpy) || 0)),
+    supplierOrderNo: String(i.supplierOrderNo ?? "").trim().slice(0, 100) || null,
+    memo: String(i.memo ?? "").trim().slice(0, 500) || null,
+    supplierUrl: url || null,
+  });
+  refresh();
+  return r;
+}

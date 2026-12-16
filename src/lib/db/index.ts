@@ -186,6 +186,15 @@ ALTER TABLE settings ADD COLUMN sales_last_check_at TEXT;
 ALTER TABLE settings ADD COLUMN sales_last_result TEXT;
 ALTER TABLE settings ADD COLUMN notify_email_to TEXT;
 `,
+  // v13: 仕入れの記録（人が購入ボタンを押した後に「購入しました」で記録）
+  `
+CREATE TABLE IF NOT EXISTS purchases (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL, ebay_order_id TEXT,
+  platform TEXT, supplier_url TEXT, price_jpy REAL NOT NULL, shipping_jpy REAL NOT NULL DEFAULT 0,
+  supplier_order_no TEXT, profit_jpy REAL, memo TEXT, purchased_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_purchases_product ON purchases(product_id);
+`,
 ];
 
 function migrate(sqlite: SqliteDatabase) {

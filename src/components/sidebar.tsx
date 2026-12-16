@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import { APP_RELEASED, APP_VERSION } from "@/lib/version";
 import { useSyncExternalStore } from "react";
-import { Bell, Calculator, LayoutList, Monitor, Moon, ReceiptText, Search, Settings, Sun } from "lucide-react";
+import { Bell, Calculator, LayoutList, Monitor, Moon, ReceiptText, Search, Settings, ShoppingCart, Sun } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -13,6 +13,7 @@ const NAV = [
   { href: "/", label: "保存した商品", icon: LayoutList },
   { href: "/simulator", label: "利益シミュレーター", icon: Calculator },
   { href: "/fees", label: "手数料ガイド・計算", icon: ReceiptText },
+  { href: "/purchase", label: "仕入れ", icon: ShoppingCart },
   { href: "/alerts", label: "監視・アラート", icon: Bell },
   { href: "/settings", label: "設定（APIキー・送料など）", icon: Settings },
 ];
