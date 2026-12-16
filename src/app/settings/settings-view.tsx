@@ -302,9 +302,17 @@ const API_GROUPS = [
     title: "AI 調査員（Anthropic・任意）",
     guide: "https://platform.claude.com/settings/keys",
     note: "自動リサーチで見つけた eBay の出品が、国内の商品と本当に同じ商品か（型番・言語版・数量・新品/中古など）を AI がもう一度確認します。使った分だけ Anthropic から請求されます（1商品あたり約0.1〜2円、モデルは下の「自動リサーチの計算方法」で選べます）。空欄なら使いません。キーを登録しても、自動リサーチ画面の「AI 二重チェック」ボタンを押して料金を確認するまではオフのままです。",
+    steps: [
+      "Anthropic のコンソール（右上の「管理画面」）を開き、メールアドレスか Google アカウントで登録・ログインします。普段使っている Claude の月額プランとは別の契約で、使った分だけ払う前払い式です。",
+      "「Billing（支払い）」でクレジットカードを登録し、クレジットを買います（最低 $5 ほど。二重チェックは1件 約2円なので、$5 でもかなり使えます）。",
+      "「API Keys」→「Create Key」を押し、名前（例：ebay-research）を付けて作成します。",
+      "sk-ant- で始まるキーが一度だけ表示されるので、すぐコピーします。",
+      "この欄に貼って「保存」→「接続テスト」を押します（接続テストは無料です）。",
+      "キーはパスワードと同じです。チャットや人には見せないでください。使いすぎが心配なら、コンソールの「Limits」で月の上限額を決められます。",
+    ],
     fields: [{ key: "anthropicApiKey", label: "API キー（sk-ant-…）", secret: true }],
   },
-] as { id: "ebay" | "rakuten" | "yahoo" | "amazon" | "anthropic"; title: string; guide: string; note?: string; fields: { key: string; label: string; secret: boolean }[] }[];
+] as { id: "ebay" | "rakuten" | "yahoo" | "amazon" | "anthropic"; title: string; guide: string; note?: string; steps?: string[]; fields: { key: string; label: string; secret: boolean }[] }[];
 
 function ApiKeys({ status, settings }: { status: Record<string, string | null>; settings: AppSettings }) {
   const [pending, start] = useTransition();
@@ -338,7 +346,7 @@ function ApiKeys({ status, settings }: { status: Record<string, string | null>; 
             {API_GROUPS.map((g) => {
               const t = tests[g.id];
               return (
-                <div key={g.id} className="flex flex-col gap-3 rounded-lg border p-4">
+                <div key={g.id} id={`api-${g.id}`} className="flex scroll-mt-4 flex-col gap-3 rounded-lg border p-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-semibold">{g.title}</h3>
                     <a href={g.guide} target="_blank" rel="noreferrer" className="text-[11px] text-accent hover:underline">
@@ -346,6 +354,16 @@ function ApiKeys({ status, settings }: { status: Record<string, string | null>; 
                     </a>
                   </div>
                   {g.note && <p className="text-[11px] leading-relaxed text-muted-foreground">{g.note}</p>}
+                  {g.steps && (
+                    <details className="rounded-md border bg-muted/30 px-3 py-2 text-[11px] leading-relaxed">
+                      <summary className="cursor-pointer font-medium text-accent">キーの取り方（手順）</summary>
+                      <ol className="mt-2 list-decimal space-y-1 pl-4">
+                        {g.steps.map((x) => (
+                          <li key={x}>{x}</li>
+                        ))}
+                      </ol>
+                    </details>
+                  )}
                   {g.fields.map((f) => (
                     <Field
                       key={f.key}

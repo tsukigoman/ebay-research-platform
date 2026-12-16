@@ -210,8 +210,8 @@ export function AutoResearch({
                 AI 二重チェック：{aiVerify ? "オン（有料）" : "オフ"}
               </Button>
               {!configured.anthropic && (
-                <Link href="/settings#api" className="text-[11px] text-accent underline">
-                  使うには設定で Anthropic の API キーを登録
+                <Link href="/settings#api-anthropic" className="text-[11px] text-accent underline">
+                  使うには設定で Claude（Anthropic）の API キーを登録（取り方の手順もそこにあります）
                 </Link>
               )}
             </div>
