@@ -17,6 +17,7 @@ import type { ProductPipelineInfo, StepSummary } from "@/lib/pipeline";
 import { ACTOR_LABEL, STATUS_FLOW, STATUS_OWNER, type ProductStatus, type StatusActor } from "@/lib/status";
 import { PageHeader } from "@/components/page-header";
 import { ProductForm, emptyForm, formFromRow } from "@/components/product-form";
+import { ListingPanel, type DraftView } from "@/components/listing-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -189,10 +190,14 @@ export function ResearchView({
   bundle,
   rows,
   pipeline,
+  drafts,
+  sellSetup,
 }: {
   bundle: SettingsBundle;
   rows: ProductRow[];
   pipeline: Record<number, ProductPipelineInfo>;
+  drafts: Record<number, DraftView>;
+  sellSetup: string[];
 }) {
   const [filters, setFilters] = useState<Filters>(EMPTY);
   const [sorting, setSorting] = useState<SortingState>([{ id: "profit", desc: true }]);
@@ -451,6 +456,7 @@ export function ResearchView({
               競合セラーの一覧はフェーズ3（eBay API 連携）で表示されます。
             </p>
             <PipelinePanel r={selected} info={pipeline[selected.id]} />
+            <ListingPanel r={selected} draft={drafts[selected.id]} setupProblems={sellSetup} />
             <ProductForm key={selected.id} bundle={bundle} initial={formFromRow(selected, bundle)} submitLabel="変更を保存" />
             <div className="flex justify-start border-t pt-4">
               <Button

@@ -152,6 +152,24 @@ ALTER TABLE settings ADD COLUMN pipeline_ai_limit INTEGER NOT NULL DEFAULT 10;
 ALTER TABLE settings ADD COLUMN pipeline_last_run_at TEXT;
 ALTER TABLE settings ADD COLUMN pipeline_last_summary TEXT;
 `,
+  // v11: 出品（英語の出品文・eBay への下書き保存・人の「出品OK」で公開）
+  `
+CREATE TABLE IF NOT EXISTS listing_drafts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL UNIQUE,
+  sku TEXT NOT NULL, title_en TEXT NOT NULL DEFAULT '', description_en TEXT NOT NULL DEFAULT '',
+  aspects_json TEXT NOT NULL DEFAULT '[]', required_aspects_json TEXT NOT NULL DEFAULT '[]', category_id TEXT, category_name TEXT,
+  condition_note TEXT, image_urls TEXT NOT NULL DEFAULT '', quantity INTEGER NOT NULL DEFAULT 1,
+  offer_id TEXT, listing_id TEXT, state TEXT NOT NULL DEFAULT 'editing', last_error TEXT, ai_model TEXT,
+  drafted_at TEXT, published_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+ALTER TABLE settings ADD COLUMN ebay_fulfillment_policy_id TEXT;
+ALTER TABLE settings ADD COLUMN ebay_payment_policy_id TEXT;
+ALTER TABLE settings ADD COLUMN ebay_return_policy_id TEXT;
+ALTER TABLE settings ADD COLUMN ebay_location_key TEXT;
+ALTER TABLE settings ADD COLUMN ebay_location_json TEXT;
+ALTER TABLE settings ADD COLUMN ebay_user_connected_at TEXT;
+ALTER TABLE settings ADD COLUMN ebay_refresh_expires_at TEXT;
+`,
 ];
 
 function migrate(sqlite: SqliteDatabase) {

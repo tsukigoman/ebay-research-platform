@@ -13,12 +13,15 @@ export const CREDENTIAL_KEYS = [
   "amazonCredentialSecret",
   "amazonPartnerTag",
   "anthropicApiKey",
+  /** eBay 出品の連携：RuName（eBay Redirect URL name）とリフレッシュトークン */
+  "ebayRuName",
+  "ebayRefreshToken",
 ] as const;
 export type CredentialKey = (typeof CREDENTIAL_KEYS)[number];
 export type Credentials = Partial<Record<CredentialKey, string>>;
 
 /** 秘密でない（伏せ字にしない）項目 */
-const PUBLIC_KEYS: CredentialKey[] = ["rakutenReferer", "amazonPartnerTag"];
+const PUBLIC_KEYS: CredentialKey[] = ["rakutenReferer", "amazonPartnerTag", "ebayRuName"];
 
 export function getCredentials(): Credentials {
   const rows = db.select().from(schema.apiCredentials).all();

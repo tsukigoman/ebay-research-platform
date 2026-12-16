@@ -44,6 +44,13 @@ export type AppSettings = ProfitSettings & {
   pipelineLastRunAt: string | null;
   /** 前回の結果（JSON） */
   pipelineLastSummary: string | null;
+  ebayFulfillmentPolicyId: string | null;
+  ebayPaymentPolicyId: string | null;
+  ebayReturnPolicyId: string | null;
+  ebayLocationKey: string | null;
+  ebayLocationJson: string | null;
+  ebayUserConnectedAt: string | null;
+  ebayRefreshExpiresAt: string | null;
   /** インボイスなし仕入れの控除割合 (%) */
   nonInvoiceCreditRate: number;
   targetMinProfit: number;

@@ -51,6 +51,15 @@ export const settings = sqliteTable("settings", {
   pipelineAiLimit: integer("pipeline_ai_limit").notNull().default(10),
   pipelineLastRunAt: text("pipeline_last_run_at"),
   pipelineLastSummary: text("pipeline_last_summary"),
+  /** eBay 出品に使うビジネスポリシー（送料・支払い・返品）と発送元 */
+  ebayFulfillmentPolicyId: text("ebay_fulfillment_policy_id"),
+  ebayPaymentPolicyId: text("ebay_payment_policy_id"),
+  ebayReturnPolicyId: text("ebay_return_policy_id"),
+  ebayLocationKey: text("ebay_location_key"),
+  /** 発送元の住所（郵便番号・都道府県・市区町村）JSON */
+  ebayLocationJson: text("ebay_location_json"),
+  ebayUserConnectedAt: text("ebay_user_connected_at"),
+  ebayRefreshExpiresAt: text("ebay_refresh_expires_at"),
   excludeWords: text("exclude_words").notNull().default("オリパ 福袋 くじ ガチャ スリーブ ローダー デッキシールド 空箱 ストレージ"),
 });
 
@@ -204,4 +213,34 @@ export const statusHistory = sqliteTable("status_history", {
   actor: text("actor").notNull(),
   note: text("note"),
   createdAt: text("created_at").notNull(),
+});
+
+/** 出品の下書き（英語タイトル・説明文・商品情報）。eBay に下書き保存 → 人が「出品OK」で公開 */
+export const listingDrafts = sqliteTable("listing_drafts", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  productId: integer("product_id").notNull().unique(),
+  sku: text("sku").notNull(),
+  titleEn: text("title_en").notNull().default(""),
+  descriptionEn: text("description_en").notNull().default(""),
+  /** [{ name, value }] の JSON */
+  aspectsJson: text("aspects_json").notNull().default("[]"),
+  /** カテゴリで必須の商品情報の名前（JSON 配列） */
+  requiredAspectsJson: text("required_aspects_json").notNull().default("[]"),
+  categoryId: text("category_id"),
+  categoryName: text("category_name"),
+  /** 中古のときの状態の説明（英語） */
+  conditionNote: text("condition_note"),
+  /** 画像 URL（改行区切り） */
+  imageUrls: text("image_urls").notNull().default(""),
+  quantity: integer("quantity").notNull().default(1),
+  offerId: text("offer_id"),
+  listingId: text("listing_id"),
+  /** editing=作成中 / drafted=eBay に下書き保存済み / published=公開済み */
+  state: text("state", { enum: ["editing", "drafted", "published"] }).notNull().default("editing"),
+  lastError: text("last_error"),
+  aiModel: text("ai_model"),
+  draftedAt: text("drafted_at"),
+  publishedAt: text("published_at"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
 });
