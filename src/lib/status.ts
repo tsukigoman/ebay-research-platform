@@ -42,8 +42,8 @@ export const STATUS_OWNER: Record<ProductStatus, string | null> = {
   candidate: "検証（同じ商品か）",
   verified: "利益計算",
   profit_ok: "あなた（出品OKを押す）",
-  listed: null,
-  sold: null,
+  listed: "売れ行きチェック（売れたら通知）",
+  sold: "売れ行きチェック",
   awaiting_purchase: "あなた（購入ボタンを押す）",
   purchased: null,
   received: null,
@@ -51,11 +51,12 @@ export const STATUS_OWNER: Record<ProductStatus, string | null> = {
   excluded: null,
 };
 
-export type StatusActor = "research" | "verify" | "profit" | "user";
+export type StatusActor = "research" | "verify" | "profit" | "sales" | "user";
 export const ACTOR_LABEL: Record<StatusActor, string> = {
   research: "リサーチ",
   verify: "検証",
   profit: "利益計算",
+  sales: "売れ行きチェック",
   user: "手動",
 };
 
@@ -74,5 +75,8 @@ export function canTransition(from: ProductStatus, to: ProductStatus, actor: Sta
   if (actor === "profit")
     return (from === "verified" && to === "profit_ok") || (from === "profit_ok" && to === "verified");
   if (actor === "research") return to === "candidate";
+  // 売れ行きチェック：出品中 → 売れた → 仕入れ待ち（購入はしない）
+  if (actor === "sales")
+    return (from === "listed" && to === "sold") || (from === "sold" && to === "awaiting_purchase");
   return false;
 }

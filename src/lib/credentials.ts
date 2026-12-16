@@ -16,12 +16,16 @@ export const CREDENTIAL_KEYS = [
   /** eBay 出品の連携：RuName（eBay Redirect URL name）とリフレッシュトークン */
   "ebayRuName",
   "ebayRefreshToken",
+  /** 通知：Gmail（送信元アドレスとアプリパスワード）・Discord の Webhook URL */
+  "smtpUser",
+  "smtpPass",
+  "discordWebhookUrl",
 ] as const;
 export type CredentialKey = (typeof CREDENTIAL_KEYS)[number];
 export type Credentials = Partial<Record<CredentialKey, string>>;
 
 /** 秘密でない（伏せ字にしない）項目 */
-const PUBLIC_KEYS: CredentialKey[] = ["rakutenReferer", "amazonPartnerTag", "ebayRuName"];
+const PUBLIC_KEYS: CredentialKey[] = ["rakutenReferer", "amazonPartnerTag", "ebayRuName", "smtpUser"];
 
 export function getCredentials(): Credentials {
   const rows = db.select().from(schema.apiCredentials).all();

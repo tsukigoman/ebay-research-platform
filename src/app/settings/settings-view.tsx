@@ -12,6 +12,8 @@ import {
   loadEbayPolicies,
   saveEbaySellSettings,
   startEbayConnect,
+  saveNotifySettings,
+  testNotify,
   testApiConnection,
   deleteFeeProfile,
   deleteShippingService,
@@ -391,6 +393,7 @@ function ApiKeys({ status, settings }: { status: Record<string, string | null>; 
       <ResearchDefaults settings={settings} />
       <PipelineSettings settings={settings} />
       <EbaySellSettings settings={settings} credentials={status} />
+      <NotifySettings settings={settings} credentials={status} />
     </div>
   );
 }
@@ -633,6 +636,89 @@ function EbaySellSettings({ settings, credentials }: { settings: AppSettings; cr
               eBay の出品ページには市区町村と国（Japan）だけが表示されます。番地は入れません。
             </p>
           </section>
+        </div>
+      </Card>
+    </form>
+  );
+}
+
+function NotifySettings({ settings, credentials }: { settings: AppSettings; credentials: Record<string, string | null> }) {
+  const [pending, start] = useTransition();
+  const [saved, flash] = useSaved();
+  const [error, setError] = useState<string | null>(null);
+  const [test, setTest] = useState<{ ok: boolean; message: string } | null>(null);
+  return (
+    <form
+      id="notify"
+      action={(fd) =>
+        start(async () => {
+          setError(null);
+          const r = await saveNotifySettings(fd);
+          if (r.error) return setError(r.error);
+          flash();
+        })
+      }
+    >
+      <Card>
+        <CardHeader
+          title="売れ行きチェックと通知"
+          description="eBay の注文を一定間隔で確認し、売れたら「売れた → 仕入れ待ち」に進めて、メールや Discord で知らせます（アプリ起動中のみ・eBay 出品の連携が必要）"
+          action={
+            <div className="flex items-center gap-3">
+              {error && <span className="max-w-md text-xs text-negative">{error}</span>}
+              <SaveButton pending={pending} saved={saved} />
+            </div>
+          }
+        />
+        <div className="grid gap-4 p-5 md:grid-cols-2">
+          <Switch name="salesWatch" defaultChecked={settings.salesWatch} label="売れ行きチェックをする" hint="eBay 出品の連携が済んでいるときだけ動きます" />
+          <Field label="確認する間隔（分）" hint="5〜1440 分（おすすめ 15 分）">
+            <Input name="salesIntervalMin" type="number" min={5} max={1440} defaultValue={settings.salesIntervalMin} />
+          </Field>
+          <Field
+            label="送信に使う Gmail アドレス"
+            hint={credentials.smtpUser ? `登録済み：${credentials.smtpUser}` : "通知メールを送るための Gmail（受け取りと同じでも OK）"}
+          >
+            <Input name="smtpUser" type="email" placeholder="you@gmail.com" />
+          </Field>
+          <Field
+            label="Gmail のアプリパスワード（16文字）"
+            hint={credentials.smtpPass ? `登録済み：${credentials.smtpPass}（変えるときだけ入力）` : "ふだんのパスワードではありません。作り方は手順書の 7 をご覧ください"}
+          >
+            <Input name="smtpPass" type="password" autoComplete="off" placeholder="abcd efgh ijkl mnop" />
+          </Field>
+          <Field label="通知を受け取るメールアドレス" hint="空欄なら送信元の Gmail に届きます。スマホのメールでも OK">
+            <Input name="notifyEmailTo" type="email" defaultValue={settings.notifyEmailTo ?? ""} />
+          </Field>
+          <Field
+            label="Discord の Webhook URL（任意）"
+            hint={credentials.discordWebhookUrl ? `登録済み：${credentials.discordWebhookUrl}（変えるときだけ入力）` : "スマホの Discord に通知したいとき"}
+          >
+            <Input name="discordWebhookUrl" type="password" autoComplete="off" placeholder="https://discord.com/api/webhooks/…" />
+          </Field>
+          <div className="flex flex-wrap items-center gap-4 md:col-span-2">
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <input type="checkbox" name="clear_smtp" /> Gmail の登録を削除する
+            </label>
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <input type="checkbox" name="clear_discordWebhookUrl" /> Discord の登録を削除する
+            </label>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={() =>
+                start(async () => {
+                  setTest(null);
+                  setTest(await testNotify());
+                })
+              }
+            >
+              テスト通知を送る（保存後に押してください）
+            </Button>
+            {test && <span className={`text-xs ${test.ok ? "text-positive" : "text-negative"}`}>{test.message}</span>}
+          </div>
         </div>
       </Card>
     </form>
