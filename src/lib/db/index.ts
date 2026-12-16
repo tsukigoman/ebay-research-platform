@@ -108,6 +108,18 @@ ALTER TABLE settings ADD COLUMN ai_verify_model TEXT NOT NULL DEFAULT 'claude-op
   `
 ALTER TABLE settings ADD COLUMN exclude_words TEXT NOT NULL DEFAULT 'オリパ 福袋 くじ ガチャ スリーブ ローダー デッキシールド 空箱 ストレージ';
 `,
+  // v8: ストアごとに覚えた国内送料。概算送料の初期値を 600円 → 1,000円（控えめ）に
+  `
+CREATE TABLE IF NOT EXISTS store_shipping (
+  platform TEXT NOT NULL, shop TEXT NOT NULL, shipping_jpy REAL NOT NULL, updated_at TEXT NOT NULL,
+  PRIMARY KEY (platform, shop)
+);
+UPDATE settings SET default_domestic_shipping_jpy = 1000 WHERE default_domestic_shipping_jpy = 600;
+`,
+  // v9: eBay 手数料にかかる消費税（10%）
+  `
+ALTER TABLE settings ADD COLUMN fee_tax_rate REAL NOT NULL DEFAULT 10;
+`,
 ];
 
 function migrate(sqlite: SqliteDatabase) {
@@ -142,8 +154,9 @@ function seed(sqlite: SqliteDatabase) {
       .prepare(
         `INSERT INTO settings (id, fx_rate, fx_buffer, fx_updated_at, ad_rate, payoneer_rate, packaging_jpy,
           volumetric_divisor, tax_refund_enabled, ddp_enabled, duty_rate, ddp_fee_jpy,
-          target_min_profit, target_min_margin, default_fee_profile_id, default_shipping_service_id)
-         VALUES (1, 145, 0, ?, 0, 2, 150, 5000, 1, 0, 0, 0, 2000, 15, ?, ?)`,
+          target_min_profit, target_min_margin, default_fee_profile_id, default_shipping_service_id,
+          default_domestic_shipping_jpy)
+         VALUES (1, 145, 0, ?, 0, 2, 150, 5000, 1, 0, 0, 0, 2000, 15, ?, ?, 1000)`,
       )
       .run(new Date().toISOString(), fee.lastInsertRowid, sp);
     // 実勢 150円・安全マージン 5円 → 固定レート 145円（初期値。設定画面で必ず更新すること）

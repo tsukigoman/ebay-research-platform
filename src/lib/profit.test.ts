@@ -6,6 +6,7 @@ const base: ProfitSettings = {
   fxRate: 147,
   salesTaxRate: 0,
   adRate: 0,
+  feeTaxRate: 0,
   payoneerRate: 2,
   packagingJpy: 100,
   volumetricDivisor: 5000,
@@ -30,6 +31,29 @@ const input = {
 };
 
 describe("profit", () => {
+  it("matches the $100 worked example (fee JCT 10%, Payoneer 2%)", () => {
+    const r = calculateProfit(
+      { ...input, sourcePriceJpy: 5000 },
+      fee,
+      { ...base, fxRate: 160, adRate: 2, feeTaxRate: 10, packagingJpy: 100 },
+      [{ weightToG: 500, priceJpy: 3000 }],
+    );
+    expect(r.fvfUsd).toBe(13.6);
+    expect(r.fixedFeeUsd).toBe(0.4);
+    expect(r.intlFeeUsd).toBe(1.35);
+    expect(r.adFeeUsd).toBe(2);
+    expect(r.feeTaxUsd).toBe(1.74);
+    expect(r.payoutUsd).toBe(80.91);
+    expect(r.bankJpy).toBe(12687);
+    expect(r.profitJpy).toBe(4587);
+  });
+
+  it("credits fee JCT in honsoku mode", () => {
+    const r = calculateProfit(input, fee, { ...base, feeTaxRate: 10, taxRefundEnabled: true }, tiers);
+    expect(r.feeTaxUsd).toBeCloseTo(1.54, 2);
+    expect(r.feeTaxRefundJpy).toBe(Math.round(1.54 * 147));
+  });
+
   it("applies fx buffer and computes fees", () => {
     const r = calculateProfit(input, fee, base, tiers);
     expect(r.appliedFxRate).toBe(147);

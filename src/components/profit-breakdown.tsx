@@ -1,4 +1,5 @@
 import type { ProfitResult } from "@/lib/profit";
+import { MoneyFlow, type Flow } from "@/components/money-flow";
 import { cn, pctFmt, usd, yen } from "@/lib/utils";
 
 export function ProfitSummary({ r, target }: { r: ProfitResult; target?: boolean }) {
@@ -48,71 +49,62 @@ function Stat({
   );
 }
 
-export function ProfitBreakdown({ r }: { r: ProfitResult }) {
-  const rows: [string, number, string?][] = [
-    ["仕入れ原価（仕入れ＋国内送料）", r.costOfGoodsJpy],
-    ["落札手数料（FVF）", r.fvfJpy],
-    ["固定費（注文ごと）", r.fixedFeeJpy],
-    ["海外決済手数料", r.intlFeeJpy],
-    ["広告費", r.adFeeJpy],
-    ["Payoneer 手数料", r.payoneerFeeJpy],
-    [
-      "国際送料",
-      r.intlShippingJpy ?? 0,
-      `請求重量 ${r.chargeableWeightG.toLocaleString()}g${r.volumetricWeightG > 0 ? `（容積 ${r.volumetricWeightG.toLocaleString()}g）` : ""}`,
-    ],
-    ["梱包資材費", r.packagingJpy],
-    ["関税（DDP）", r.dutyJpy],
-  ];
-  const max = Math.max(...rows.map(([, v]) => v), 1);
+/** 商品ごとの利益を「お金の流れ」5ステップで表示 */
+export function ProfitBreakdown({ r, payoneerRate }: { r: ProfitResult; payoneerRate?: number }) {
+  return <MoneyFlow flow={flowFromResult(r, payoneerRate)} />;
+}
 
-  return (
-    <div className="rounded-lg border bg-card">
-      <div className="flex items-center justify-between border-b px-4 py-2.5 text-xs">
-        <span className="text-muted-foreground">
-          売上（固定レート ¥{r.appliedFxRate.toFixed(2)}）
-        </span>
-        <span className="font-mono font-semibold tabular-nums">{yen(r.revenueJpy)}</span>
-      </div>
-      <ul className="divide-y text-xs">
-        {rows.map(([label, v, note]) => (
-          <li key={label} className="grid grid-cols-[1fr_96px_88px] items-center gap-3 px-4 py-2">
-            <span>
-              {label}
-              {note && <span className="block text-[10px] text-muted-foreground">{note}</span>}
-            </span>
-            <span className="h-1.5 rounded-full bg-muted">
-              <span
-                className="block h-full rounded-full bg-negative/60"
-                style={{ width: `${Math.max(0, (v / max) * 100)}%` }}
-              />
-            </span>
-            <span className="text-right font-mono tabular-nums text-muted-foreground">{yen(-v)}</span>
-          </li>
-        ))}
-        {r.taxRefundJpy > 0 && (
-          <li className="grid grid-cols-[1fr_auto] px-4 py-2">
-            <span>消費税還付見込み（インボイス区分を反映）</span>
-            <span className="text-right font-mono tabular-nums text-positive">+{yen(r.taxRefundJpy)}</span>
-          </li>
-        )}
-      </ul>
-      <div className="flex items-center justify-between border-t px-4 py-2.5 text-sm">
-        <span className="font-medium">純利益</span>
-        <span
-          className={cn(
-            "font-mono font-semibold tabular-nums",
-            r.profitJpy === null ? "text-muted-foreground" : r.profitJpy >= 0 ? "text-positive" : "text-negative",
-          )}
-        >
-          {yen(r.profitJpy)}
-        </span>
-      </div>
-      {r.shippingOutOfRange && (
-        <p className="border-t bg-warning/10 px-4 py-2 text-xs text-warning">
-          送料表の範囲外の重量のため、純利益を計算できません。送料表に重量の行を追加するか、配送サービスを変えてください。
-        </p>
-      )}
-    </div>
-  );
+export function flowFromResult(r: ProfitResult, payoneerRate?: number): Flow {
+  const ebay = [
+    ...(r.buyerTaxUsd > 0 ? [{ label: "お客さまの税（eBay が預かって納める）", value: r.buyerTaxUsd, note: "売上には入らない" }] : []),
+    { label: "落札手数料（Final value fee）", value: r.fvfUsd, note: "（商品代＋送料＋税）× 料率" },
+    { label: "注文ごとの固定手数料", value: r.fixedFeeUsd, note: "10ドル以下 0.30 / 超 0.40" },
+    { label: "海外決済手数料", value: r.intlFeeUsd },
+    ...(r.adFeeUsd > 0 ? [{ label: "広告費（General）", value: r.adFeeUsd }] : []),
+    ...(r.feeTaxUsd > 0 ? [{ label: "手数料にかかる消費税", value: r.feeTaxUsd, note: "上の手数料 × 10%" }] : []),
+  ];
+  const converted = r.bankJpy + r.payoneerFeeJpy;
+  const costs = [
+    { label: "仕入れ", value: r.sourcePriceJpy },
+    ...(r.domesticShippingJpy > 0 ? [{ label: "国内送料", value: r.domesticShippingJpy }] : []),
+    {
+      label: "海外送料",
+      value: r.intlShippingJpy ?? 0,
+      note: `請求重量 ${r.chargeableWeightG.toLocaleString()}g${r.volumetricWeightG > 0 ? `（容積 ${r.volumetricWeightG.toLocaleString()}g）` : ""}`,
+    },
+    { label: "梱包費", value: r.packagingJpy },
+    ...(r.dutyJpy > 0 ? [{ label: "関税・立替費用（DDP）", value: r.dutyJpy }] : []),
+  ];
+  const purchaseRefund = r.taxRefundJpy - r.feeTaxRefundJpy;
+  const refunds = [
+    ...(purchaseRefund > 0 ? [{ label: "消費税還付見込み（仕入れ分）", value: purchaseRefund, note: "インボイス区分を反映" }] : []),
+    ...(r.feeTaxRefundJpy > 0
+      ? [{ label: "消費税還付見込み（eBay 手数料分）", value: r.feeTaxRefundJpy, note: "Tax Invoice で控除" }]
+      : []),
+  ];
+  return {
+    customer: [
+      { label: "商品代", value: r.priceUsd },
+      { label: "お客さまの送料", value: r.buyerShippingUsd, note: r.buyerShippingUsd === 0 ? "送料無料" : undefined },
+      ...(r.buyerTaxUsd > 0 ? [{ label: "税（売上税など）", value: r.buyerTaxUsd, note: "想定" }] : []),
+    ],
+    ebay,
+    payoutUsd: r.payoutUsd,
+    bank: [
+      { label: `円に換える（${usd(r.payoutUsd)} × ¥${r.appliedFxRate.toFixed(2)}）`, value: converted },
+      {
+        label: `Payoneer の両替費用${payoneerRate !== undefined ? `（${payoneerRate}%）` : ""}`,
+        value: -r.payoneerFeeJpy,
+      },
+    ],
+    bankJpy: r.bankJpy,
+    costs,
+    refunds,
+    profitJpy: r.profitJpy,
+    marginPct: r.marginPct,
+    rateNote: `計算用の固定レート ¥${r.appliedFxRate.toFixed(2)} で円に換える`,
+    warning: r.shippingOutOfRange
+      ? "送料表の範囲外の重量のため、純利益を計算できません。送料表に重量の行を追加するか、配送サービスを変えてください。"
+      : undefined,
+  };
 }

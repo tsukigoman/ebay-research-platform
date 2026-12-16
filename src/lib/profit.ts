@@ -24,8 +24,13 @@ export type ProfitSettings = {
   fxRate: number;
   /** 想定売上税率 (%)。eBay の落札手数料・海外決済手数料は売上税込みの金額にかかる */
   salesTaxRate: number;
-  /** 広告費率 (%) Promoted Listings General */
+  /** 広告費率 (%) Promoted Listings General（売上税込みの合計にかかる前提） */
   adRate: number;
+  /**
+   * eBay 手数料にかかる日本の消費税率 (%)。落札・固定・海外決済・広告の4つの手数料に対してかかる（商品代ではない）。
+   * 本則課税なら Tax Invoice をもとに仕入税額控除できるので、消費税還付モードでは同額を還付見込みに足す。未指定は 10
+   */
+  feeTaxRate?: number;
   /** Payoneer 受取・円転手数料率 (%) */
   payoneerRate: number;
   /** 梱包資材費 (円) */
@@ -66,6 +71,28 @@ export type ProfitInput = {
 
 export type ProfitResult = {
   appliedFxRate: number;
+  /** お客さまが払う金額（USD）：商品代・送料・売上税 */
+  priceUsd: number;
+  buyerShippingUsd: number;
+  buyerTaxUsd: number;
+  /** eBay で引かれる金額（USD） */
+  fvfUsd: number;
+  fixedFeeUsd: number;
+  intlFeeUsd: number;
+  adFeeUsd: number;
+  feeTaxUsd: number;
+  /** eBay から Payoneer に入る金額（USD） */
+  payoutUsd: number;
+  /** 銀行に入る金額（円）＝ Payoneer 入金 × レート − 両替手数料 */
+  bankJpy: number;
+  /** 手数料にかかる消費税（円） */
+  feeTaxJpy: number;
+  /** 手数料の消費税の仕入税額控除（本則課税モードのみ、円） */
+  feeTaxRefundJpy: number;
+  /** 仕入れ代（円） */
+  sourcePriceJpy: number;
+  /** 国内送料（円） */
+  domesticShippingJpy: number;
   chargeableWeightG: number;
   volumetricWeightG: number;
   revenueJpy: number;
@@ -128,8 +155,10 @@ export function calculateProfit(
   const taxedUsd = totalUsd * (1 + pct(s.salesTaxRate));
   const fvfUsd = taxedUsd * pct(fee.fvfRate);
   const intlUsd = taxedUsd * pct(fee.intlFeeRate);
-  const adUsd = totalUsd * pct(s.adRate);
-  const ebayFeesUsd = fvfUsd + intlUsd + adUsd + fixedUsd;
+  // General 広告費は売上税込みの合計にかかる前提で見積もる（多めに見る）
+  const adUsd = taxedUsd * pct(s.adRate);
+  const feeTaxUsd = Math.round((fvfUsd + intlUsd + adUsd + fixedUsd) * pct(s.feeTaxRate ?? 10) * 100) / 100;
+  const ebayFeesUsd = fvfUsd + intlUsd + adUsd + fixedUsd + feeTaxUsd;
 
   const revenueJpy = totalUsd * r;
   const ebayFeesJpy = ebayFeesUsd * r;
@@ -137,7 +166,8 @@ export function calculateProfit(
   const payoneerFeeJpy = payoutJpy * pct(s.payoneerRate);
   const dutyJpy = s.ddpEnabled ? totalUsd * pct(s.dutyRate) * r + s.ddpFeeJpy : 0;
   const costOfGoodsJpy = input.sourcePriceJpy + input.domesticShippingJpy;
-  const taxRefundJpy = taxRefund(input, s);
+  const feeTaxRefundJpy = s.taxRefundEnabled ? feeTaxUsd * r : 0;
+  const taxRefundJpy = taxRefund(input, s) + feeTaxRefundJpy;
 
   const out = intlShipping === null;
   const totalCostJpy = out
@@ -147,6 +177,20 @@ export function calculateProfit(
 
   return {
     appliedFxRate: r,
+    priceUsd: round(input.priceUsd, 2),
+    buyerShippingUsd: round(input.shippingChargedUsd, 2),
+    buyerTaxUsd: round(totalUsd * pct(s.salesTaxRate), 2),
+    fvfUsd: round(fvfUsd, 2),
+    fixedFeeUsd: round(fixedUsd, 2),
+    intlFeeUsd: round(intlUsd, 2),
+    adFeeUsd: round(adUsd, 2),
+    feeTaxUsd: round(feeTaxUsd, 2),
+    payoutUsd: round(Math.max(0, totalUsd - ebayFeesUsd), 2),
+    bankJpy: round(payoutJpy - payoneerFeeJpy),
+    feeTaxJpy: round(feeTaxUsd * r),
+    feeTaxRefundJpy: round(feeTaxRefundJpy),
+    sourcePriceJpy: round(input.sourcePriceJpy),
+    domesticShippingJpy: round(input.domesticShippingJpy),
     chargeableWeightG: round(chargeable),
     volumetricWeightG: round(volW),
     revenueJpy: round(revenueJpy),
@@ -172,8 +216,8 @@ export function calculateProfit(
 }
 
 /**
- * 純利益が 0 になる販売価格 (USD)。
- * profit(T) = T·r·[(1-a)(1-p) - d] - F·r·(1-p) - C + refund  (T = 価格+バイヤー負担送料)
+ * 純利益が 0 になる販売価格 (USD, バイヤー負担送料を除いた商品価格)。
+ * 手数料の消費税・固定費の切り替え（$10）を含めて正確に解くため、二分法で求める。
  */
 function breakEvenPrice(
   input: ProfitInput,
@@ -181,25 +225,45 @@ function breakEvenPrice(
   s: ProfitSettings,
   intlShipping: number | null,
 ): number | null {
-  if (intlShipping === null) return null;
+  if (intlShipping === null || s.fxRate <= 0) return null;
+  const tiers = [{ weightToG: Number.MAX_SAFE_INTEGER, priceJpy: intlShipping }];
+  const profitAt = (price: number) =>
+    calculateProfitRaw({ ...input, priceUsd: price }, fee, s, tiers);
+  let lo = 0;
+  let hi = 100;
+  for (let i = 0; i < 40 && profitAt(hi) < 0; i++) hi *= 2;
+  if (profitAt(hi) < 0) return null;
+  if (profitAt(lo) >= 0) return 0;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if (profitAt(mid) >= 0) hi = mid;
+    else lo = mid;
+  }
+  return round(hi, 2);
+}
+
+/** 損益分岐の計算用：丸めずに純利益だけを返す */
+function calculateProfitRaw(input: ProfitInput, fee: FeeProfile, s: ProfitSettings, tiers: ShippingTier[]): number {
   const r = s.fxRate;
-  const a = (pct(fee.fvfRate) + pct(fee.intlFeeRate)) * (1 + pct(s.salesTaxRate)) + pct(s.adRate);
-  const p = pct(s.payoneerRate);
-  const d = s.ddpEnabled ? pct(s.dutyRate) : 0;
-  const k = r * ((1 - a) * (1 - p) - d);
-  if (r <= 0 || k <= 0) return null;
-  const refund = taxRefund(input, s);
-  const fixedCosts =
-    input.sourcePriceJpy +
-    input.domesticShippingJpy +
-    intlShipping +
-    s.packagingJpy +
-    (s.ddpEnabled ? s.ddpFeeJpy : 0) -
-    refund;
-  const solve = (F: number) => (fixedCosts + F * r * (1 - p)) / k;
-  let t = solve(fee.fixedFeeHighUsd);
-  if (t <= 10) t = solve(fee.fixedFeeLowUsd);
-  return round(Math.max(0, t - input.shippingChargedUsd), 2);
+  const totalUsd = input.priceUsd + input.shippingChargedUsd;
+  const ship = lookupShipping(tiers, 0) ?? 0;
+  const fixedUsd = totalUsd > 10 ? fee.fixedFeeHighUsd : fee.fixedFeeLowUsd;
+  const taxedUsd = totalUsd * (1 + pct(s.salesTaxRate));
+  const base = taxedUsd * pct(fee.fvfRate) + taxedUsd * pct(fee.intlFeeRate) + taxedUsd * pct(s.adRate) + fixedUsd;
+  const feeTaxUsd = base * pct(s.feeTaxRate ?? 10);
+  const feesUsd = base + feeTaxUsd;
+  const payoutJpy = Math.max(0, (totalUsd - feesUsd) * r);
+  const dutyJpy = s.ddpEnabled ? totalUsd * pct(s.dutyRate) * r + s.ddpFeeJpy : 0;
+  const refund = taxRefund(input, s) + (s.taxRefundEnabled ? feeTaxUsd * r : 0);
+  return (
+    payoutJpy * (1 - pct(s.payoneerRate)) -
+    input.sourcePriceJpy -
+    input.domesticShippingJpy -
+    ship -
+    s.packagingJpy -
+    dutyJpy +
+    refund
+  );
 }
 
 /** 消費税還付見込み = 仕入れ価格 × 10/110 × 控除割合（本則課税モード時のみ） */

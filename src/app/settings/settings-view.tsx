@@ -20,6 +20,61 @@ import { Switch } from "@/components/ui/switch";
 import { fxReviewStatus, type AppSettings, type SettingsBundle, type ShippingServiceRow } from "@/lib/types";
 import { FxReviewBanner } from "@/components/fx-review-banner";
 import { AI_MODELS } from "@/lib/ai-models";
+import { deleteStoreShipping } from "@/app/actions";
+
+type StoreShippingRow = { platform: string; shop: string; shippingJpy: number; updatedAt: string };
+
+const PLATFORM_NAME: Record<string, string> = { yahoo: "Yahoo!", rakuten: "楽天", amazon: "Amazon" };
+
+function StoreShippingList({ rows }: { rows: StoreShippingRow[] }) {
+  const [pending, start] = useTransition();
+  return (
+    <Card>
+      <CardHeader
+        title="ストアごとの国内送料（覚えた値）"
+        description="自動リサーチで「このストアは次回もこの送料」を押した値です。送料別の商品は、概算ではなくこの値で計算します"
+      />
+      {rows.length === 0 ? (
+        <p className="px-5 py-6 text-sm text-muted-foreground">まだありません。自動リサーチの「送料を直す」から登録できます。</p>
+      ) : (
+        <table className="w-full text-sm">
+          <thead className="border-b bg-muted/40 text-[11px] text-muted-foreground">
+            <tr>
+              <th className="px-5 py-2 text-left font-medium">仕入れ先</th>
+              <th className="px-3 py-2 text-left font-medium">ストア</th>
+              <th className="px-3 py-2 text-right font-medium">送料</th>
+              <th className="px-3 py-2 text-right font-medium">更新日</th>
+              <th className="px-3 py-2" />
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {rows.map((r) => (
+              <tr key={`${r.platform}|${r.shop}`}>
+                <td className="px-5 py-2">{PLATFORM_NAME[r.platform] ?? r.platform}</td>
+                <td className="px-3 py-2">{r.shop}</td>
+                <td className="px-3 py-2 text-right font-mono tabular-nums">¥{r.shippingJpy.toLocaleString()}</td>
+                <td className="px-3 py-2 text-right text-xs text-muted-foreground">
+                  {new Date(r.updatedAt).toLocaleDateString("ja-JP")}
+                </td>
+                <td className="px-3 py-2 text-right">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={pending}
+                    onClick={() => start(() => deleteStoreShipping(r.platform, r.shop))}
+                    aria-label="削除"
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Card>
+  );
+}
 
 function useSaved() {
   const [saved, setSaved] = useState(false);
@@ -42,9 +97,11 @@ function SaveButton({ pending, saved, label = "保存" }: { pending: boolean; sa
 export function SettingsView({
   bundle,
   credentials,
+  storeShipping,
 }: {
   bundle: SettingsBundle;
   credentials: Record<string, string | null>;
+  storeShipping: StoreShippingRow[];
 }) {
   const { settings: s, feeProfiles, shippingServices } = bundle;
   const [pending, start] = useTransition();
@@ -88,6 +145,9 @@ export function SettingsView({
             </Field>
             <Field label="Payoneer 手数料（%）" hint="受取・円への両替手数料（要確認）">
               <Input name="payoneerRate" type="number" step="0.01" defaultValue={s.payoneerRate} />
+            </Field>
+            <Field label="eBay 手数料の消費税（%）" hint="eBay の手数料（落札・固定・海外決済・広告）に上乗せされる日本の消費税。通常 10%">
+              <Input name="feeTaxRate" type="number" step="0.1" defaultValue={s.feeTaxRate ?? 10} />
             </Field>
             <Field label="梱包資材費（円）">
               <Input name="packagingJpy" type="number" defaultValue={s.packagingJpy} />
@@ -151,6 +211,7 @@ export function SettingsView({
       </form>
 
       <ApiKeys status={credentials} settings={s} />
+      <StoreShippingList rows={storeShipping} />
       <FeeProfiles bundle={bundle} />
       <ShippingServices services={shippingServices} />
       <Backup />
@@ -356,7 +417,7 @@ function ResearchDefaults({ settings }: { settings: AppSettings }) {
           </Field>
           <Field
             label="国内送料の概算（円）"
-            hint="「送料別」で金額が API から取れない商品は、この送料を仕入れ値に足して計算します（0円にはしません）"
+            hint="「送料別」で金額が API から取れず、ストアの送料も覚えていない商品に足す送料です。足りないと利益が多く見えるので、高めにしておくのがおすすめです"
           >
             <Input name="defaultDomesticShippingJpy" type="number" defaultValue={settings.defaultDomesticShippingJpy} />
           </Field>

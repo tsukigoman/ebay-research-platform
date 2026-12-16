@@ -147,6 +147,7 @@ export async function saveSettings(fd: FormData): Promise<ActionResult> {
       nonInvoiceCreditRate: Math.min(100, num(fd, "nonInvoiceCreditRate")),
       adRate: num(fd, "adRate"),
       payoneerRate: num(fd, "payoneerRate"),
+      feeTaxRate: Math.min(100, Math.max(0, num(fd, "feeTaxRate", 10))),
       packagingJpy: num(fd, "packagingJpy"),
       volumetricDivisor: num(fd, "volumetricDivisor", 5000) || 5000,
       taxRefundEnabled: bool(fd, "taxRefundEnabled"),
@@ -422,4 +423,29 @@ export async function lookupAmazonUrl(input: string): Promise<AmazonLookup> {
   } catch (e) {
     return { ok: false, url, asin, message: `${e instanceof Error ? e.message : "取得に失敗しました"}。価格は手入力してください` };
   }
+}
+
+/**
+ * リサーチ画面で国内送料を直す。remember が true なら、そのストアの送料として覚えて次回から自動で使う。
+ * 戻り値は計算し直した行（同じストアの行をまとめて渡す）
+ */
+export async function updateShopShipping(input: {
+  rows: import("@/lib/research").ResearchRow[];
+  shippingJpy: number;
+  weightG: number;
+  remember: boolean;
+}): Promise<{ rows: import("@/lib/research").ResearchRow[] } | { error: string }> {
+  const yenVal = Math.round(Number(input.shippingJpy));
+  if (!Number.isFinite(yenVal) || yenVal < 0 || yenVal > 100000) return { error: "送料は 0〜100,000 円で入力してください" };
+  const { recalcRowsWithShipping } = await import("@/lib/research");
+  const { setStoreShipping } = await import("@/lib/store-shipping");
+  const first = input.rows[0];
+  if (input.remember && first?.shop) setStoreShipping(first.platform, first.shop, yenVal);
+  return { rows: recalcRowsWithShipping(input.rows, yenVal, input.weightG) };
+}
+
+export async function deleteStoreShipping(platform: string, shop: string) {
+  const { setStoreShipping } = await import("@/lib/store-shipping");
+  setStoreShipping(platform, shop, null);
+  refresh();
 }
