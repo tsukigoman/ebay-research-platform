@@ -6,6 +6,7 @@ import {
   createBackup,
   saveApiCredentials,
   saveResearchDefaults,
+  savePipelineSettings,
   testApiConnection,
   deleteFeeProfile,
   deleteShippingService,
@@ -383,6 +384,7 @@ function ApiKeys({ status, settings }: { status: Record<string, string | null>; 
         </Card>
       </form>
       <ResearchDefaults settings={settings} />
+      <PipelineSettings settings={settings} />
     </div>
   );
 }
@@ -439,6 +441,59 @@ function ResearchDefaults({ settings }: { settings: AppSettings }) {
                 </option>
               ))}
             </Select>
+          </Field>
+        </div>
+      </Card>
+    </form>
+  );
+}
+
+function PipelineSettings({ settings }: { settings: AppSettings }) {
+  const [pending, start] = useTransition();
+  const [saved, flash] = useSaved();
+  const [error, setError] = useState<string | null>(null);
+  const model = AI_MODELS.find((m) => m.id === settings.aiVerifyModel) ?? AI_MODELS[0];
+  return (
+    <form
+      id="pipeline"
+      action={(fd) =>
+        start(async () => {
+          setError(null);
+          const res = await savePipelineSettings(fd);
+          if (res.error) return setError(res.error);
+          flash();
+        })
+      }
+    >
+      <Card>
+        <CardHeader
+          title="自動処理（検証 → 利益計算）"
+          description="保存した商品を「候補 → 検証済 → 利益OK」へ自動で進めます。アプリを起動している間だけ動きます。出品と購入は自動ではしません"
+          action={
+            <div className="flex items-center gap-3">
+              {error && <span className="text-xs text-negative">{error}</span>}
+              <SaveButton pending={pending} saved={saved} />
+            </div>
+          }
+        />
+        <div className="grid gap-4 p-5 md:grid-cols-2">
+          <Switch
+            name="pipelineAuto"
+            defaultChecked={settings.pipelineAuto}
+            label="一定の間隔で自動実行する"
+            hint="オフでも「保存した商品」画面のボタンでいつでも実行できます"
+          />
+          <Field label="実行する間隔（分）" hint="5〜1440 分。為替や仕入れ値が変わったときの再計算もこの間隔で行います">
+            <Input name="pipelineIntervalMin" type="number" min={5} max={1440} defaultValue={settings.pipelineIntervalMin} />
+          </Field>
+          <Switch
+            name="pipelineAiVerify"
+            defaultChecked={settings.pipelineAiVerify}
+            label="同じ商品かの確認に AI を使う（有料）"
+            hint={`JAN コードで一致しない商品を AI 調査員が確認します。1件 約${model.yenPerCheck}円（${model.label.split("（")[0]}）。同じ商品を2回は聞きません`}
+          />
+          <Field label="1回に AI で確認する上限（件）" hint="料金の上限の目安。超えた分は次の回に回します">
+            <Input name="pipelineAiLimit" type="number" min={0} max={100} defaultValue={settings.pipelineAiLimit} />
           </Field>
         </div>
       </Card>
