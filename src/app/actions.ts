@@ -449,3 +449,54 @@ export async function deleteStoreShipping(platform: string, shop: string) {
   setStoreShipping(platform, shop, null);
   refresh();
 }
+
+/** 1時間以内に「承認されていない」と分かった App ID は、もう一度問い合わせない */
+let insightsDeniedUntil = 0;
+
+/** eBay で同じ商品が過去にいつ・いくらで売れたか（取れる範囲で） */
+export async function getSalesHistory(input: {
+  query: string;
+  itemIds: string[];
+  condition: "new" | "used" | "any";
+}): Promise<import("@/lib/sales-history").SalesHistory | { error: string }> {
+  const { getCredentials } = await import("@/lib/credentials");
+  const { EbayScopeError, SCOPE_INSIGHTS, getEbayItem, getEbayToken, searchEbaySales } = await import("@/lib/integrations/ebay");
+  const c = getCredentials();
+  if (!c.ebayAppId || !c.ebayCertId) return { error: "eBay の App ID と Cert ID を「API キー」に入れてください" };
+  const query = input.query.trim();
+  const errors: string[] = [];
+
+  type Insights = import("@/lib/sales-history").SalesInsights;
+  const insightsTask = async (): Promise<Insights> => {
+    if (!query) return { status: "error", message: "検索する語がありません" };
+    if (Date.now() < insightsDeniedUntil) return { status: "not_approved" };
+    try {
+      const token = await getEbayToken(c.ebayAppId!, c.ebayCertId!, fetch, SCOPE_INSIGHTS);
+      const r = await searchEbaySales({ token, query, condition: input.condition, limit: 50 });
+      return { status: "ok", ...r };
+    } catch (e) {
+      if (e instanceof EbayScopeError) {
+        insightsDeniedUntil = Date.now() + 3_600_000;
+        return { status: "not_approved" };
+      }
+      return { status: "error", message: e instanceof Error ? e.message : "販売履歴を取得できませんでした" };
+    }
+  };
+
+  const itemsTask = async () => {
+    const ids = [...new Set(input.itemIds.filter(Boolean))].slice(0, 5);
+    if (!ids.length) return [];
+    try {
+      const token = await getEbayToken(c.ebayAppId!, c.ebayCertId!);
+      const got = await Promise.all(ids.map((id) => getEbayItem({ token, itemId: id }).catch(() => null)));
+      if (got.some((g) => g === null)) errors.push("一部の出品は情報を取得できませんでした（終了した出品など）");
+      return got.filter((g) => g !== null);
+    } catch (e) {
+      errors.push(e instanceof Error ? e.message : "eBay の出品情報を取得できませんでした");
+      return [];
+    }
+  };
+
+  const [insights, items] = await Promise.all([insightsTask(), itemsTask()]);
+  return { query, insights, items, errors };
+}
