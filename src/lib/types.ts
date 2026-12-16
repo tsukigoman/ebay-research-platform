@@ -56,6 +56,9 @@ export type AppSettings = ProfitSettings & {
   salesLastCheckAt: string | null;
   salesLastResult: string | null;
   notifyEmailTo: string | null;
+  senderName: string | null;
+  senderAddress: string | null;
+  senderPhone: string | null;
   /** インボイスなし仕入れの控除割合 (%) */
   nonInvoiceCreditRate: number;
   targetMinProfit: number;

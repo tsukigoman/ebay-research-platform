@@ -67,6 +67,10 @@ export const settings = sqliteTable("settings", {
   salesLastResult: text("sales_last_result"),
   /** 売れたときの通知メールの宛先 */
   notifyEmailTo: text("notify_email_to"),
+  /** インボイス・宛名ラベルの差出人（英語） */
+  senderName: text("sender_name"),
+  senderAddress: text("sender_address"),
+  senderPhone: text("sender_phone"),
   excludeWords: text("exclude_words").notNull().default("オリパ 福袋 くじ ガチャ スリーブ ローダー デッキシールド 空箱 ストレージ"),
 });
 
@@ -285,4 +289,20 @@ export const purchases = sqliteTable("purchases", {
   profitJpy: real("profit_jpy"),
   memo: text("memo"),
   purchasedAt: text("purchased_at").notNull(),
+  /** 仕入れ先からの荷物（入荷）の配送会社と追跡番号 */
+  inboundCarrier: text("inbound_carrier"),
+  inboundTracking: text("inbound_tracking"),
+  receivedAt: text("received_at"),
+});
+
+/** 発送の記録（eBay に追跡番号を登録したか） */
+export const shipments = sqliteTable("shipments", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  productId: integer("product_id").notNull(),
+  ebayOrderId: text("ebay_order_id"),
+  carrierCode: text("carrier_code").notNull(),
+  trackingNumber: text("tracking_number"),
+  uploaded: integer("uploaded", { mode: "boolean" }).notNull().default(false),
+  fulfillmentId: text("fulfillment_id"),
+  shippedAt: text("shipped_at").notNull(),
 });
