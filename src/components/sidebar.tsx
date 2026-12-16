@@ -5,13 +5,14 @@ import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import { APP_RELEASED, APP_VERSION } from "@/lib/version";
 import { useSyncExternalStore } from "react";
-import { Bell, Calculator, LayoutList, Monitor, Moon, Search, Settings, Sun } from "lucide-react";
+import { Bell, Calculator, LayoutList, Monitor, Moon, ReceiptText, Search, Settings, Sun } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/research", label: "自動リサーチ", icon: Search },
   { href: "/", label: "保存した商品", icon: LayoutList },
   { href: "/simulator", label: "利益シミュレーター", icon: Calculator },
+  { href: "/fees", label: "手数料ガイド・計算", icon: ReceiptText },
   { href: "/alerts", label: "監視・アラート", icon: Bell },
   { href: "/settings", label: "設定（APIキー・送料など）", icon: Settings },
 ];
@@ -24,7 +25,7 @@ export function Sidebar() {
   const mounted = useSyncExternalStore(subscribe, () => true, () => false);
 
   return (
-    <aside className="flex w-56 shrink-0 flex-col border-r bg-card/60">
+    <aside className="flex w-56 shrink-0 flex-col border-r bg-card/60 print:hidden">
       <div className="flex h-14 items-center gap-2 border-b px-4">
         <div className="grid size-7 place-items-center rounded-md bg-accent text-xs font-bold text-accent-foreground">
           eR

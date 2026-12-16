@@ -28,6 +28,7 @@ export function getSettingsBundle(): SettingsBundle {
       excludeWords: s.excludeWords,
       adRate: s.adRate,
       payoneerRate: s.payoneerRate,
+      feeTaxRate: s.feeTaxRate,
       packagingJpy: s.packagingJpy,
       volumetricDivisor: s.volumetricDivisor,
       taxRefundEnabled: s.taxRefundEnabled,

@@ -72,3 +72,14 @@
     opacity: 1;
   }
 }
+
+/* 印刷・PDF 保存：画面いっぱいのスクロール枠を外して全部を印刷する */
+@media print {
+  html,
+  body,
+  body > div,
+  main {
+    height: auto !important;
+    overflow: visible !important;
+  }
+}

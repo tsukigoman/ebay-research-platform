@@ -23,6 +23,8 @@ export const settings = sqliteTable("settings", {
   fxUpdatedAt: text("fx_updated_at"),
   adRate: real("ad_rate").notNull(),
   payoneerRate: real("payoneer_rate").notNull(),
+  /** eBay 手数料にかかる消費税率 (%)。日本のセラーは手数料に 10% 上乗せされる */
+  feeTaxRate: real("fee_tax_rate").notNull().default(10),
   packagingJpy: real("packaging_jpy").notNull(),
   volumetricDivisor: real("volumetric_divisor").notNull(),
   taxRefundEnabled: integer("tax_refund_enabled", { mode: "boolean" }).notNull(),

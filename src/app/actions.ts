@@ -147,6 +147,7 @@ export async function saveSettings(fd: FormData): Promise<ActionResult> {
       nonInvoiceCreditRate: Math.min(100, num(fd, "nonInvoiceCreditRate")),
       adRate: num(fd, "adRate"),
       payoneerRate: num(fd, "payoneerRate"),
+      feeTaxRate: Math.min(100, Math.max(0, num(fd, "feeTaxRate", 10))),
       packagingJpy: num(fd, "packagingJpy"),
       volumetricDivisor: num(fd, "volumetricDivisor", 5000) || 5000,
       taxRefundEnabled: bool(fd, "taxRefundEnabled"),

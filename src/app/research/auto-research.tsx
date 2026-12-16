@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { Fragment, useState, useTransition } from "react";
 import Link from "next/link";
 import { Bot, Check, ExternalLink, Loader2, Search, TriangleAlert } from "lucide-react";
 import { runKeywordResearch, saveResearchItem, updateShopShipping } from "@/app/actions";
+import { ProfitBreakdown } from "@/components/profit-breakdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -330,6 +331,7 @@ export function AutoResearch({
                       o={o}
                       data={data}
                       condition={condition}
+                      payoneerRate={settings.payoneerRate}
                       saved={saved.has(o.url)}
                       onSaved={() => setSaved((s) => new Set(s).add(o.url))}
                       onRowsUpdated={(updated) =>
@@ -451,6 +453,7 @@ function OfferRow({
   o,
   data,
   condition,
+  payoneerRate,
   saved,
   onSaved,
   onRowsUpdated,
@@ -458,11 +461,13 @@ function OfferRow({
   o: ResearchRow;
   data: ResearchResponse;
   condition: "new" | "used" | "any";
+  payoneerRate: number;
   saved: boolean;
   onSaved: () => void;
   onRowsUpdated: (rows: ResearchRow[]) => void;
 }) {
   const [shipEdit, setShipEdit] = useState<string | null>(null);
+  const [showFlow, setShowFlow] = useState(false);
   const [shipPending, startShip] = useTransition();
   const [shipError, setShipError] = useState<string | null>(null);
   const sameShop = (x: ResearchRow) => x.platform === o.platform && !!o.shop && x.shop === o.shop;
@@ -493,6 +498,7 @@ function OfferRow({
     : null;
 
   return (
+    <Fragment>
     <tr className={cn(o.isTarget && "bg-positive/[0.04]")}>
       <td className="px-3 py-2.5">
         <div className="flex min-w-[320px] items-center gap-3">
@@ -610,9 +616,18 @@ function OfferRow({
       </td>
       <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap tabular-nums">
         {canSave ? (
-          <span title={`eBay手数料 ${yen(r.ebayFeesJpy)} / Payoneer ${yen(r.payoneerFeeJpy)} / 梱包 ${yen(r.packagingJpy)}${r.dutyJpy ? ` / 関税 ${yen(r.dutyJpy)}` : ""}`}>
+          <button
+            type="button"
+            onClick={() => setShowFlow((v) => !v)}
+            aria-expanded={showFlow}
+            className="text-right hover:text-accent"
+            title={`eBay手数料（手数料の消費税 ${yen(r.feeTaxJpy)} を含む）${yen(r.ebayFeesJpy)} / Payoneer ${yen(r.payoneerFeeJpy)} / 梱包 ${yen(r.packagingJpy)}${r.dutyJpy ? ` / 関税 ${yen(r.dutyJpy)}` : ""}`}
+          >
             {yen(feesJpy)}
-          </span>
+            <span className="block text-[10px] font-sans text-accent underline-offset-2 hover:underline">
+              {showFlow ? "内訳を閉じる" : "内訳を見る"}
+            </span>
+          </button>
         ) : (
           "—"
         )}
@@ -671,6 +686,17 @@ function OfferRow({
         {error && <div className="mt-1 text-[11px] text-negative">{error}</div>}
       </td>
     </tr>
+    {showFlow && canSave && (
+      <tr className="bg-muted/20">
+        <td colSpan={9} className="px-3 py-3">
+          <div className="mx-auto max-w-xl">
+            <div className="mb-2 text-xs font-medium">お金の流れ（この商品 1 個が売れた場合）</div>
+            <ProfitBreakdown r={r} payoneerRate={payoneerRate} />
+          </div>
+        </td>
+      </tr>
+    )}
+    </Fragment>
   );
 }
 

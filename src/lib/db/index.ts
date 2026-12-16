@@ -116,6 +116,10 @@ CREATE TABLE IF NOT EXISTS store_shipping (
 );
 UPDATE settings SET default_domestic_shipping_jpy = 1000 WHERE default_domestic_shipping_jpy = 600;
 `,
+  // v9: eBay 手数料にかかる消費税（10%）
+  `
+ALTER TABLE settings ADD COLUMN fee_tax_rate REAL NOT NULL DEFAULT 10;
+`,
 ];
 
 function migrate(sqlite: SqliteDatabase) {

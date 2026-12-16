@@ -364,7 +364,7 @@ export function ProductForm({
   const preview = (
     <div className="flex flex-col gap-3">
       <ProfitSummary r={result} target={target} />
-      <ProfitBreakdown r={result} />
+      <ProfitBreakdown r={result} payoneerRate={bundle.settings.payoneerRate} />
     </div>
   );
 

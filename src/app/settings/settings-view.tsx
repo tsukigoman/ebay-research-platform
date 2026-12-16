@@ -146,6 +146,9 @@ export function SettingsView({
             <Field label="Payoneer 手数料（%）" hint="受取・円への両替手数料（要確認）">
               <Input name="payoneerRate" type="number" step="0.01" defaultValue={s.payoneerRate} />
             </Field>
+            <Field label="eBay 手数料の消費税（%）" hint="eBay の手数料（落札・固定・海外決済・広告）に上乗せされる日本の消費税。通常 10%">
+              <Input name="feeTaxRate" type="number" step="0.1" defaultValue={s.feeTaxRate ?? 10} />
+            </Field>
             <Field label="梱包資材費（円）">
               <Input name="packagingJpy" type="number" defaultValue={s.packagingJpy} />
             </Field>
