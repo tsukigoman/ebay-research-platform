@@ -170,6 +170,22 @@ ALTER TABLE settings ADD COLUMN ebay_location_json TEXT;
 ALTER TABLE settings ADD COLUMN ebay_user_connected_at TEXT;
 ALTER TABLE settings ADD COLUMN ebay_refresh_expires_at TEXT;
 `,
+  // v12: 売れ行きチェック（eBay の注文）と通知
+  `
+CREATE TABLE IF NOT EXISTS orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER,
+  order_id TEXT NOT NULL, line_item_id TEXT NOT NULL, legacy_item_id TEXT, sku TEXT,
+  title TEXT NOT NULL, quantity INTEGER NOT NULL, total_usd REAL NOT NULL, buyer_username TEXT,
+  ordered_at TEXT NOT NULL, cancelled INTEGER NOT NULL DEFAULT 0, notified_at TEXT, notify_result TEXT,
+  created_at TEXT NOT NULL, UNIQUE (order_id, line_item_id)
+);
+CREATE INDEX IF NOT EXISTS idx_orders_product ON orders(product_id);
+ALTER TABLE settings ADD COLUMN sales_watch INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE settings ADD COLUMN sales_interval_min INTEGER NOT NULL DEFAULT 15;
+ALTER TABLE settings ADD COLUMN sales_last_check_at TEXT;
+ALTER TABLE settings ADD COLUMN sales_last_result TEXT;
+ALTER TABLE settings ADD COLUMN notify_email_to TEXT;
+`,
 ];
 
 function migrate(sqlite: SqliteDatabase) {

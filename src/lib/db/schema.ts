@@ -60,6 +60,13 @@ export const settings = sqliteTable("settings", {
   ebayLocationJson: text("ebay_location_json"),
   ebayUserConnectedAt: text("ebay_user_connected_at"),
   ebayRefreshExpiresAt: text("ebay_refresh_expires_at"),
+  /** 売れ行きチェック（eBay の注文確認）。eBay 出品の連携が済んでいるときだけ動く */
+  salesWatch: integer("sales_watch", { mode: "boolean" }).notNull().default(true),
+  salesIntervalMin: integer("sales_interval_min").notNull().default(15),
+  salesLastCheckAt: text("sales_last_check_at"),
+  salesLastResult: text("sales_last_result"),
+  /** 売れたときの通知メールの宛先 */
+  notifyEmailTo: text("notify_email_to"),
   excludeWords: text("exclude_words").notNull().default("オリパ 福袋 くじ ガチャ スリーブ ローダー デッキシールド 空箱 ストレージ"),
 });
 
@@ -170,7 +177,7 @@ export const priceHistory = sqliteTable("price_history", {
 export const alerts = sqliteTable("alerts", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   productId: integer("product_id").notNull(),
-  type: text("type", { enum: ["out_of_stock", "price_up", "unprofitable"] }).notNull(),
+  type: text("type", { enum: ["out_of_stock", "price_up", "unprofitable", "sold"] }).notNull(),
   message: text("message").notNull(),
   notifiedVia: text("notified_via"),
   readAt: text("read_at"),
@@ -243,4 +250,23 @@ export const listingDrafts = sqliteTable("listing_drafts", {
   publishedAt: text("published_at"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
+});
+
+/** eBay の注文（売れた商品）。買い手の住所などの個人情報は保存しない */
+export const orders = sqliteTable("orders", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  productId: integer("product_id"),
+  orderId: text("order_id").notNull(),
+  lineItemId: text("line_item_id").notNull(),
+  legacyItemId: text("legacy_item_id"),
+  sku: text("sku"),
+  title: text("title").notNull(),
+  quantity: integer("quantity").notNull(),
+  totalUsd: real("total_usd").notNull(),
+  buyerUsername: text("buyer_username"),
+  orderedAt: text("ordered_at").notNull(),
+  cancelled: integer("cancelled", { mode: "boolean" }).notNull().default(false),
+  notifiedAt: text("notified_at"),
+  notifyResult: text("notify_result"),
+  createdAt: text("created_at").notNull(),
 });

@@ -51,6 +51,11 @@ export type AppSettings = ProfitSettings & {
   ebayLocationJson: string | null;
   ebayUserConnectedAt: string | null;
   ebayRefreshExpiresAt: string | null;
+  salesWatch: boolean;
+  salesIntervalMin: number;
+  salesLastCheckAt: string | null;
+  salesLastResult: string | null;
+  notifyEmailTo: string | null;
   /** インボイスなし仕入れの控除割合 (%) */
   nonInvoiceCreditRate: number;
   targetMinProfit: number;

@@ -751,3 +751,49 @@ export async function saveEbaySellSettings(fd: FormData): Promise<ActionResult> 
   refresh();
   return {};
 }
+
+// ───────────── 売れ行きチェック・通知 ─────────────
+
+export async function checkSalesNow(): Promise<import("@/lib/sales-watch").SalesResult> {
+  const { checkSales } = await import("@/lib/sales-watch");
+  const r = await checkSales("manual");
+  refresh();
+  return r;
+}
+
+export async function saveNotifySettings(fd: FormData): Promise<ActionResult> {
+  const { setCredential } = await import("@/lib/credentials");
+  const { isDiscordWebhook } = await import("@/lib/notify");
+  const interval = Math.round(num(fd, "salesIntervalMin", 15));
+  if (interval < 5 || interval > 1440) return { error: "確認の間隔は 5〜1440 分で入力してください" };
+  const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const user = str(fd, "smtpUser");
+  const to = str(fd, "notifyEmailTo");
+  const hook = str(fd, "discordWebhookUrl");
+  if (user && !email.test(user)) return { error: "送信元の Gmail アドレスの形が正しくありません" };
+  if (to && !email.test(to)) return { error: "通知を受け取るメールアドレスの形が正しくありません" };
+  if (hook && !isDiscordWebhook(hook)) return { error: "Discord の Webhook URL は https://discord.com/api/webhooks/… の形です" };
+  if (fd.get("clear_smtp") === "on") {
+    setCredential("smtpUser", null);
+    setCredential("smtpPass", null);
+  } else {
+    if (user) setCredential("smtpUser", user);
+    const pass = str(fd, "smtpPass");
+    if (pass) setCredential("smtpPass", pass);
+  }
+  if (fd.get("clear_discordWebhookUrl") === "on") setCredential("discordWebhookUrl", null);
+  else if (hook) setCredential("discordWebhookUrl", hook);
+  db.update(schema.settings)
+    .set({ salesWatch: bool(fd, "salesWatch"), salesIntervalMin: interval, notifyEmailTo: to })
+    .where(eq(schema.settings.id, 1))
+    .run();
+  refresh();
+  return {};
+}
+
+export async function testNotify(): Promise<{ ok: boolean; message: string }> {
+  const { notifyAll } = await import("@/lib/notify");
+  const r = await notifyAll("【eBay リサーチ】通知のテスト", "この通知が届いていれば、売れたときのお知らせも届きます。");
+  if (!r.sent.length && !r.errors.length) return { ok: false, message: "通知先が未設定です。Gmail か Discord を入れて保存してください" };
+  return { ok: r.errors.length === 0, message: [r.sent.length ? `送信しました：${r.sent.join("・")}` : null, ...r.errors].filter(Boolean).join(" / ") };
+}

@@ -357,3 +357,59 @@ export function descriptionToHtml(text: string): string {
     })
     .join("\n");
 }
+
+export type EbayOrderLine = {
+  orderId: string;
+  lineItemId: string;
+  legacyItemId: string | null;
+  sku: string | null;
+  title: string;
+  quantity: number;
+  totalUsd: number;
+  buyerUsername: string | null;
+  createdAt: string;
+  cancelled: boolean;
+};
+
+/**
+ * 注文（売れたもの）の一覧：Fulfillment API getOrders
+ * https://developer.ebay.com/api-docs/sell/fulfillment/resources/order/methods/getOrders
+ * 買い手の住所などの個人情報はここでは使わない（発送準備の段階で必要なときだけ取る）
+ */
+export async function getOrdersSince(token: string, sinceIso: string, f: Fetch = fetch): Promise<EbayOrderLine[]> {
+  type Raw = {
+    orders?: {
+      orderId?: string;
+      creationDate?: string;
+      cancelStatus?: { cancelState?: string };
+      buyer?: { username?: string };
+      lineItems?: { lineItemId?: string; legacyItemId?: string; sku?: string; title?: string; quantity?: number; total?: { value?: string } }[];
+    }[];
+    next?: string;
+  };
+  const out: EbayOrderLine[] = [];
+  const filter = `creationdate:[${sinceIso}..]`;
+  for (let offset = 0, page = 0; page < 10; page++, offset += 50) {
+    const j = await call<Raw>(f, token, "GET", `/sell/fulfillment/v1/order?filter=${encodeURIComponent(filter)}&limit=50&offset=${offset}`);
+    for (const o of j.orders ?? []) {
+      const cancelled = !!o.cancelStatus?.cancelState && o.cancelStatus.cancelState !== "NONE_REQUESTED";
+      for (const li of o.lineItems ?? []) {
+        if (!o.orderId || !li.lineItemId) continue;
+        out.push({
+          orderId: o.orderId,
+          lineItemId: li.lineItemId,
+          legacyItemId: li.legacyItemId ?? null,
+          sku: li.sku ?? null,
+          title: li.title ?? "",
+          quantity: li.quantity ?? 1,
+          totalUsd: Number(li.total?.value ?? 0),
+          buyerUsername: o.buyer?.username ?? null,
+          createdAt: o.creationDate ?? new Date().toISOString(),
+          cancelled,
+        });
+      }
+    }
+    if (!j.next || !(j.orders ?? []).length) break;
+  }
+  return out;
+}
