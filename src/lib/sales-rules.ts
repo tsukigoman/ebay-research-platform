@@ -32,6 +32,6 @@ export function soldMessage(
       ].join("\n"),
     )
     .join("\n\n")
-    .concat("\n\n仕入れ先の在庫と価格を確認して、購入してください（購入は自動では行いません）。");
+    .concat("\n\n仕入れ先の在庫と価格を確認して、購入してください（購入は自動では行いません）。\nアプリの「仕入れ」画面：http://127.0.0.1:3000/purchase");
   return { subject, text };
 }

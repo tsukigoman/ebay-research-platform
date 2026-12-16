@@ -270,3 +270,19 @@ export const orders = sqliteTable("orders", {
   notifyResult: text("notify_result"),
   createdAt: text("created_at").notNull(),
 });
+
+/** 仕入れの記録（人が仕入れ先で購入した後に「購入しました」で記録） */
+export const purchases = sqliteTable("purchases", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  productId: integer("product_id").notNull(),
+  ebayOrderId: text("ebay_order_id"),
+  platform: text("platform"),
+  supplierUrl: text("supplier_url"),
+  priceJpy: real("price_jpy").notNull(),
+  shippingJpy: real("shipping_jpy").notNull().default(0),
+  supplierOrderNo: text("supplier_order_no"),
+  /** 実際の仕入れ値で計算した純利益 */
+  profitJpy: real("profit_jpy"),
+  memo: text("memo"),
+  purchasedAt: text("purchased_at").notNull(),
+});
