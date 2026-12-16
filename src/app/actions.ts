@@ -824,3 +824,39 @@ export async function markPurchasedAction(
   refresh();
   return r;
 }
+
+// ───────────── 入荷・発送 ─────────────
+
+export async function setInboundAction(productId: number, carrier: string, tracking: string): Promise<ActionResult> {
+  const { setInbound } = await import("@/lib/shipping");
+  const r = setInbound(Number(productId), String(carrier ?? ""), String(tracking ?? ""));
+  refresh();
+  return r;
+}
+
+export async function markReceivedAction(productId: number): Promise<ActionResult> {
+  const { markReceived } = await import("@/lib/shipping");
+  const r = markReceived(Number(productId));
+  refresh();
+  return r;
+}
+
+export async function markShippedAction(productId: number, method: string, tracking: string): Promise<ActionResult & { uploaded?: boolean }> {
+  const { markShipped } = await import("@/lib/shipping");
+  const r = await markShipped(Number(productId), String(method ?? ""), String(tracking ?? ""));
+  refresh();
+  return r;
+}
+
+export async function saveSenderSettings(fd: FormData): Promise<ActionResult> {
+  const name = str(fd, "senderName");
+  const address = (typeof fd.get("senderAddress") === "string" ? String(fd.get("senderAddress")).trim() : "") || null;
+  const phone = str(fd, "senderPhone");
+  if ([name, address].some((v) => v && /[^\x00-\x7F]/.test(v))) return { error: "差出人の名前と住所はローマ字（英語）で入れてください" };
+  db.update(schema.settings)
+    .set({ senderName: name?.slice(0, 100) ?? null, senderAddress: address?.slice(0, 400) ?? null, senderPhone: phone?.slice(0, 30) ?? null })
+    .where(eq(schema.settings.id, 1))
+    .run();
+  refresh();
+  return {};
+}

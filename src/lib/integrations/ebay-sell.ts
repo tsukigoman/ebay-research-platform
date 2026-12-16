@@ -413,3 +413,106 @@ export async function getOrdersSince(token: string, sinceIso: string, f: Fetch =
   }
   return out;
 }
+
+export type ShipTo = {
+  fullName: string;
+  addressLine1: string;
+  addressLine2: string | null;
+  city: string;
+  stateOrProvince: string | null;
+  postalCode: string | null;
+  countryCode: string;
+  phone: string | null;
+};
+
+export type OrderDetail = {
+  orderId: string;
+  shipTo: ShipTo | null;
+  lineItems: { lineItemId: string; title: string; quantity: number; sku: string | null; totalUsd: number }[];
+  totalUsd: number;
+};
+
+/**
+ * 1件の注文（宛名を含む）：Fulfillment API getOrder
+ * https://developer.ebay.com/api-docs/sell/fulfillment/resources/order/methods/getOrder
+ * 宛名は印刷のときだけ取得し、アプリには保存しない
+ */
+export async function getOrderDetail(token: string, orderId: string, f: Fetch = fetch): Promise<OrderDetail> {
+  type Raw = {
+    orderId?: string;
+    pricingSummary?: { total?: { value?: string } };
+    lineItems?: { lineItemId?: string; title?: string; quantity?: number; sku?: string; total?: { value?: string } }[];
+    fulfillmentStartInstructions?: {
+      shippingStep?: {
+        shipTo?: {
+          fullName?: string;
+          contactAddress?: { addressLine1?: string; addressLine2?: string; city?: string; stateOrProvince?: string; postalCode?: string; countryCode?: string };
+          primaryPhone?: { phoneNumber?: string };
+        };
+      };
+    }[];
+  };
+  const j = await call<Raw>(f, token, "GET", `/sell/fulfillment/v1/order/${encodeURIComponent(orderId)}`);
+  const st = j.fulfillmentStartInstructions?.[0]?.shippingStep?.shipTo;
+  const a = st?.contactAddress;
+  return {
+    orderId: j.orderId ?? orderId,
+    shipTo:
+      st && a
+        ? {
+            fullName: st.fullName ?? "",
+            addressLine1: a.addressLine1 ?? "",
+            addressLine2: a.addressLine2 || null,
+            city: a.city ?? "",
+            stateOrProvince: a.stateOrProvince || null,
+            postalCode: a.postalCode || null,
+            countryCode: a.countryCode ?? "",
+            phone: st.primaryPhone?.phoneNumber || null,
+          }
+        : null,
+    lineItems: (j.lineItems ?? []).map((l) => ({
+      lineItemId: l.lineItemId ?? "",
+      title: l.title ?? "",
+      quantity: l.quantity ?? 1,
+      sku: l.sku ?? null,
+      totalUsd: Number(l.total?.value ?? 0),
+    })),
+    totalUsd: Number(j.pricingSummary?.total?.value ?? 0),
+  };
+}
+
+/** eBay が受け付ける配送会社コード（Trading API の ShippingCarrierCodeType と同じ） */
+export const CARRIER_CODES = ["JapanPost", "FedEx", "DHL", "UPS", "USPS", "Other"] as const;
+export type CarrierCode = (typeof CARRIER_CODES)[number];
+
+/**
+ * 発送済みにして追跡番号を登録する：Fulfillment API createShippingFulfillment
+ * https://developer.ebay.com/api-docs/sell/fulfillment/resources/order/shipping_fulfillment/methods/createShippingFulfillment
+ */
+export async function createShippingFulfillment(
+  token: string,
+  o: { orderId: string; lineItems: { lineItemId: string; quantity: number }[]; carrier: CarrierCode; trackingNumber: string; shippedAt: string },
+  f: Fetch = fetch,
+): Promise<{ fulfillmentId: string | null }> {
+  const res = await f(`${API}/sell/fulfillment/v1/order/${encodeURIComponent(o.orderId)}/shipping_fulfillment`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({
+      lineItems: o.lineItems,
+      shippedDate: o.shippedAt,
+      shippingCarrierCode: o.carrier,
+      trackingNumber: o.trackingNumber,
+    }),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    const errs = ((text ? JSON.parse(text) : {}) as EbayErrorJson).errors ?? [];
+    throw new EbayApiError(
+      `eBay への発送登録に失敗しました（${res.status}）：${errs.map((e) => e.longMessage || e.message).join(" / ") || "不明なエラー"}`,
+      res.status,
+      errs.map((e) => e.errorId ?? 0),
+    );
+  }
+  const loc = res.headers.get("location");
+  return { fulfillmentId: loc ? decodeURIComponent(loc.split("/").pop() ?? "") || null : null };
+}

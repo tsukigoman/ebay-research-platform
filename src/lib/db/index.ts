@@ -195,6 +195,21 @@ CREATE TABLE IF NOT EXISTS purchases (
 );
 CREATE INDEX IF NOT EXISTS idx_purchases_product ON purchases(product_id);
 `,
+  // v14: 入荷（仕入れ先からの荷物の追跡）と発送（eBay への追跡番号の登録）
+  `
+ALTER TABLE purchases ADD COLUMN inbound_carrier TEXT;
+ALTER TABLE purchases ADD COLUMN inbound_tracking TEXT;
+ALTER TABLE purchases ADD COLUMN received_at TEXT;
+CREATE TABLE IF NOT EXISTS shipments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL, ebay_order_id TEXT,
+  carrier_code TEXT NOT NULL, tracking_number TEXT, uploaded INTEGER NOT NULL DEFAULT 0,
+  fulfillment_id TEXT, shipped_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_shipments_product ON shipments(product_id);
+ALTER TABLE settings ADD COLUMN sender_name TEXT;
+ALTER TABLE settings ADD COLUMN sender_address TEXT;
+ALTER TABLE settings ADD COLUMN sender_phone TEXT;
+`,
 ];
 
 function migrate(sqlite: SqliteDatabase) {

@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   consentUrl,
   descriptionToHtml,
+  createShippingFulfillment,
   ensureLocation,
+  getOrderDetail,
   exchangeAuthCode,
   extractAuthCode,
   getCategoryAspects,
@@ -124,5 +126,34 @@ describe("発送元・カテゴリ", () => {
 describe("descriptionToHtml", () => {
   it("HTML を無害化し、箇条書きにする", () => {
     expect(descriptionToHtml("Brand new <script>\n\n- Item A\n- Item B")).toBe("<p>Brand new &lt;script&gt;</p>\n<ul><li>Item A</li><li>Item B</li></ul>");
+  });
+});
+
+describe("発送", () => {
+  it("注文から宛名を読む", async () => {
+    const f = vi.fn().mockResolvedValueOnce(
+      res(200, {
+        orderId: "O1",
+        pricingSummary: { total: { value: "150.00" } },
+        lineItems: [{ lineItemId: "L1", title: "Box", quantity: 1, sku: "JP-1", total: { value: "150.00" } }],
+        fulfillmentStartInstructions: [
+          { shippingStep: { shipTo: { fullName: "John Smith", contactAddress: { addressLine1: "1 Main St", city: "Austin", stateOrProvince: "TX", postalCode: "78701", countryCode: "US" }, primaryPhone: { phoneNumber: "5125550100" } } } },
+        ],
+      }),
+    );
+    const d = await getOrderDetail("T", "O1", asFetch(f));
+    expect(d.shipTo).toMatchObject({ fullName: "John Smith", countryCode: "US", phone: "5125550100", addressLine2: null });
+    expect(d.lineItems[0].lineItemId).toBe("L1");
+  });
+  it("追跡番号を登録する", async () => {
+    const f = vi.fn().mockResolvedValueOnce(new Response(null, { status: 201, headers: { location: "https://api.ebay.com/sell/fulfillment/v1/order/O1/shipping_fulfillment/F9" } }));
+    const r = await createShippingFulfillment(
+      "T",
+      { orderId: "O1", lineItems: [{ lineItemId: "L1", quantity: 1 }], carrier: "JapanPost", trackingNumber: "EM123JP", shippedAt: "2026-12-16T00:00:00.000Z" },
+      asFetch(f),
+    );
+    expect(r.fulfillmentId).toBe("F9");
+    const body = JSON.parse(f.mock.calls[0][1].body);
+    expect(body).toMatchObject({ shippingCarrierCode: "JapanPost", trackingNumber: "EM123JP", lineItems: [{ lineItemId: "L1", quantity: 1 }] });
   });
 });
