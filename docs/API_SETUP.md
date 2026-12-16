@@ -31,6 +31,19 @@
 
 > 回数の上限：1日 5,000 回まで（1回のリサーチで2回使います）。
 
+### （任意）過去に売れた日・価格を自動で出したいとき：Marketplace Insights API の申請
+
+リサーチ結果の「過去の販売実績」パネルは、いまのキーのままでも **出品中の同じ商品が何個売れたか・出品日・月あたりのペース** と、Product Research／Sold 検索へのリンクを表示します。
+
+「直近90日に**いつ・いくらで**売れたか」の一覧まで自動で出すには、eBay の **Marketplace Insights API** の利用許可が必要です。これは eBay が審査して一部のアプリにだけ開放している API（Limited Release）で、個人のツールには許可が出ないことも多いです。
+
+1. [eBay Developers Program](https://developer.ebay.com/) にログインし、[サポートの App Check](https://developer.ebay.com/support/app-check) を開き、**Application Growth Check** の申請フォームに記入します（Marketplace Insights API など制限付き API の申請窓口です。eBay が内容を審査します）。
+2. 使いたい API に **Buy APIs → Marketplace Insights API** を選び、使い道を英語で書きます。例：
+   `Personal research tool for my own eBay store. I want to check recent sold prices and sell-through of products I plan to list, to price them correctly. Data is shown only to me and is not resold or redistributed.`
+3. 審査結果はメールで届きます。許可が出たら、**このアプリ側の設定変更は不要**です。パネルを開くと自動で売れた日・価格の一覧が表示されます（アプリを再起動してから試してください）。
+
+> 許可が出なくても、Seller Hub の **Product Research（旧 Terapeak）** なら eBay セラーは無料で、最大3年分の売れた日・価格・数を見られます。パネルのリンクから、その商品の検索結果を直接開けます。
+
 ---
 
 ## 2. 楽天市場（仕入れ値を調べる）

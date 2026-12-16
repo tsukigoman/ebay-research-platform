@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Bot, Check, ExternalLink, Loader2, Search, Sparkles, TriangleAlert } from "lucide-react";
 import { runKeywordResearch, saveResearchItem, updateShopShipping } from "@/app/actions";
 import { ProfitBreakdown } from "@/components/profit-breakdown";
+import { SalesHistoryButton } from "@/components/sales-history";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -280,7 +281,7 @@ export function AutoResearch({
         </div>
       )}
 
-      {data && <SameProductPickup data={data} />}
+      {data && <SameProductPickup data={data} condition={condition} fxRate={settings.fxRate} />}
 
       {data?.ebay && <EbayMarketCard m={data.ebay} />}
 
@@ -335,6 +336,7 @@ export function AutoResearch({
                       data={data}
                       condition={condition}
                       payoneerRate={settings.payoneerRate}
+                      fxRate={settings.fxRate}
                       saved={saved.has(o.url)}
                       onSaved={() => setSaved((s) => new Set(s).add(o.url))}
                       onRowsUpdated={(updated) =>
@@ -357,7 +359,7 @@ export function AutoResearch({
 }
 
 /** eBay にも同じ商品（JAN・型番一致、AI 判定）があったものだけを上にまとめて表示する */
-function SameProductPickup({ data }: { data: ResearchResponse }) {
+function SameProductPickup({ data, condition, fxRate }: { data: ResearchResponse; condition: Cond; fxRate: number }) {
   const picks = pickSameProducts(data.offers);
   return (
     <Card className="overflow-hidden border-positive/40 bg-positive/[0.03]">
@@ -384,7 +386,7 @@ function SameProductPickup({ data }: { data: ResearchResponse }) {
       ) : (
         <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
           {picks.map((o) => (
-            <PickupCard key={o.url} o={o} />
+            <PickupCard key={o.url} o={o} condition={condition} fxRate={fxRate} />
           ))}
         </div>
       )}
@@ -392,7 +394,9 @@ function SameProductPickup({ data }: { data: ResearchResponse }) {
   );
 }
 
-function PickupCard({ o }: { o: ResearchRow }) {
+type Cond = "new" | "used" | "any";
+
+function PickupCard({ o, condition, fxRate }: { o: ResearchRow; condition: Cond; fxRate: number }) {
   const m = o.match;
   const r = o.result;
   const p = r.profitJpy;
@@ -464,6 +468,16 @@ function PickupCard({ o }: { o: ResearchRow }) {
             <ExternalLink className="size-3" />
             売れた価格（Sold）
           </a>
+        )}
+        {m.query && (
+          <SalesHistoryButton
+            title={o.title}
+            query={m.query}
+            itemIds={m.listings.map((l) => l.itemId)}
+            condition={condition}
+            fxRate={fxRate}
+            basisUsd={m.basisUsd}
+          />
         )}
         <span className="ml-auto text-muted-foreground">{m.count}件から計算</span>
       </div>
@@ -572,6 +586,7 @@ function OfferRow({
   data,
   condition,
   payoneerRate,
+  fxRate,
   saved,
   onSaved,
   onRowsUpdated,
@@ -580,6 +595,7 @@ function OfferRow({
   data: ResearchResponse;
   condition: "new" | "used" | "any";
   payoneerRate: number;
+  fxRate: number;
   saved: boolean;
   onSaved: () => void;
   onRowsUpdated: (rows: ResearchRow[]) => void;
@@ -724,6 +740,17 @@ function OfferRow({
                 </a>
               )}
             </div>
+            {m.query && (
+              <SalesHistoryButton
+                className="text-[11px]"
+                title={o.title}
+                query={m.query}
+                itemIds={m.listings.map((l) => l.itemId)}
+                condition={condition}
+                fxRate={fxRate}
+                basisUsd={m.basisUsd}
+              />
+            )}
           </div>
         ) : (
           <span className="text-xs text-muted-foreground">見つかりません</span>
