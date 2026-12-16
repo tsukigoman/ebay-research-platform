@@ -12,6 +12,7 @@ import {
   TAX_TREATMENT_LABEL,
   taxCreditRatio,
   type ProductRow,
+  type ProductStatus,
   type SettingsBundle,
   type TaxTreatment,
 } from "@/lib/types";
@@ -20,7 +21,7 @@ export type FormState = {
   id?: number;
   title: string;
   condition: "new" | "used";
-  status: "candidate" | "listed" | "excluded";
+  status: ProductStatus;
   feeProfileId: string;
   shippingServiceId: string;
   weightG: string;

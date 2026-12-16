@@ -1,13 +1,15 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { getProductRows, getSettingsBundle } from "@/lib/data";
+import { getPipelineInfo } from "@/lib/pipeline";
 import { ResearchView } from "./research-view";
 
 async function ResearchData() {
   await connection();
   const bundle = getSettingsBundle();
   const rows = getProductRows(bundle);
-  return <ResearchView bundle={bundle} rows={rows} />;
+  const pipeline = Object.fromEntries(getPipelineInfo());
+  return <ResearchView bundle={bundle} rows={rows} pipeline={pipeline} />;
 }
 
 export default function ResearchPage() {

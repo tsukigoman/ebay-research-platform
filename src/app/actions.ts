@@ -1,8 +1,9 @@
 "use server";
 
-import { eq, inArray } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { backupDatabase, db, schema } from "@/lib/db";
+import { PRODUCT_STATUSES, isProductStatus, type ProductStatus } from "@/lib/status";
 
 // 個人のローカル運用（ログインなし）前提。クラウド公開・スタッフ追加時（フェーズ5）に認証チェックを追加すること。
 
@@ -30,7 +31,7 @@ const oneOf = <T extends string>(v: string | null, opts: readonly T[], d: T): T 
 /** 入力エラーは throw せず返す（本番ビルドでは throw したメッセージが画面に届かないため） */
 export type ActionResult = { error?: string };
 
-export async function saveProduct(fd: FormData): Promise<ActionResult> {
+export async function saveProduct(fd: FormData): Promise<ActionResult & { id?: number }> {
   const id = optNum(fd, "id");
   const now = new Date().toISOString();
   const title = str(fd, "title");
@@ -39,7 +40,7 @@ export async function saveProduct(fd: FormData): Promise<ActionResult> {
   const product = {
     title,
     condition: oneOf(str(fd, "condition"), ["new", "used"] as const, "new"),
-    status: oneOf(str(fd, "status"), ["candidate", "listed", "excluded"] as const, "candidate"),
+    status: oneOf(str(fd, "status"), PRODUCT_STATUSES, "candidate"),
     feeProfileId: optNum(fd, "feeProfileId"),
     shippingServiceId: optNum(fd, "shippingServiceId"),
     weightG: num(fd, "weightG"),
@@ -72,24 +73,42 @@ export async function saveProduct(fd: FormData): Promise<ActionResult> {
     fetchedAt: now,
   };
 
-  db.transaction((tx) => {
+  const match = {
+    jan: str(fd, "jan"),
+    ebayQuery: str(fd, "ebayQuery"),
+    matchMethod: str(fd, "matchMethod"),
+    matchConfidence: str(fd, "matchConfidence"),
+  };
+  const actor = str(fd, "actor") === "research" ? "research" : "user";
+
+  const savedId = db.transaction((tx) => {
     if (id) {
+      const before = tx.select({ status: schema.products.status }).from(schema.products).where(eq(schema.products.id, id)).get();
       tx.update(schema.products).set(product).where(eq(schema.products.id, id)).run();
+      if (before && before.status !== product.status)
+        tx.insert(schema.statusHistory)
+          .values({ productId: id, fromStatus: before.status, toStatus: product.status, actor: "user", note: "編集画面で変更", createdAt: now })
+          .run();
       const l = tx.select().from(schema.ebayListings).where(eq(schema.ebayListings.productId, id)).get();
       if (l) tx.update(schema.ebayListings).set(listing).where(eq(schema.ebayListings.id, l.id)).run();
       else tx.insert(schema.ebayListings).values({ ...listing, productId: id }).run();
       const o = tx.select().from(schema.sourceOffers).where(eq(schema.sourceOffers.productId, id)).get();
       if (o) tx.update(schema.sourceOffers).set(offer).where(eq(schema.sourceOffers.id, o.id)).run();
       else tx.insert(schema.sourceOffers).values({ ...offer, productId: id }).run();
+      return id;
     } else {
-      const res = tx.insert(schema.products).values({ ...product, createdAt: now }).run();
+      const res = tx.insert(schema.products).values({ ...product, ...match, createdAt: now }).run();
       const pid = Number(res.lastInsertRowid);
       tx.insert(schema.ebayListings).values({ ...listing, productId: pid }).run();
       tx.insert(schema.sourceOffers).values({ ...offer, productId: pid }).run();
+      tx.insert(schema.statusHistory)
+        .values({ productId: pid, fromStatus: null, toStatus: product.status, actor, note: actor === "research" ? "自動リサーチから保存" : "手で追加", createdAt: now })
+        .run();
+      return pid;
     }
   });
   refresh();
-  return {};
+  return { id: savedId };
 }
 
 export async function deleteProduct(id: number) {
@@ -110,6 +129,9 @@ export async function deleteProduct(id: number) {
     if (listingIds.length)
       tx.delete(schema.priceHistory).where(inArray(schema.priceHistory.ebayListingId, listingIds)).run();
     tx.delete(schema.alerts).where(eq(schema.alerts.productId, id)).run();
+    tx.delete(schema.verifications).where(eq(schema.verifications.productId, id)).run();
+    tx.delete(schema.profitChecks).where(eq(schema.profitChecks.productId, id)).run();
+    tx.delete(schema.statusHistory).where(eq(schema.statusHistory.productId, id)).run();
     tx.delete(schema.ebayListings).where(eq(schema.ebayListings.productId, id)).run();
     tx.delete(schema.sourceOffers).where(eq(schema.sourceOffers.productId, id)).run();
     tx.delete(schema.products).where(eq(schema.products.id, id)).run();
@@ -117,12 +139,44 @@ export async function deleteProduct(id: number) {
   refresh();
 }
 
-export async function setProductStatus(id: number, status: "candidate" | "listed" | "excluded") {
-  db.update(schema.products)
-    .set({ status, updatedAt: new Date().toISOString() })
-    .where(eq(schema.products.id, id))
+export async function setProductStatus(id: number, status: ProductStatus) {
+  if (!isProductStatus(status)) return;
+  const { setStatus } = await import("@/lib/pipeline");
+  setStatus(id, status, "user", "手動で変更");
+  refresh();
+}
+
+/** 「検証 → 利益計算」を今すぐ実行する */
+export async function runPipelineNow(): Promise<{ summary?: import("@/lib/pipeline").StepSummary; error?: string }> {
+  const { runPipeline } = await import("@/lib/pipeline");
+  const summary = await runPipeline({ trigger: "manual" });
+  refresh();
+  if (!summary) return { error: "いま自動処理が動いています。少し待ってからもう一度押してください" };
+  return { summary };
+}
+
+/** 人が「同じ商品です／別の商品です」を押した */
+export async function verifyProductManually(id: number, verdict: "same" | "different") {
+  if (verdict !== "same" && verdict !== "different") return;
+  const { verifyManually } = await import("@/lib/pipeline");
+  await verifyManually(id, verdict);
+  refresh();
+}
+
+export async function savePipelineSettings(fd: FormData): Promise<ActionResult> {
+  const interval = Math.round(num(fd, "pipelineIntervalMin", 30));
+  if (interval < 5 || interval > 1440) return { error: "間隔は 5〜1440 分で入力してください" };
+  db.update(schema.settings)
+    .set({
+      pipelineAuto: bool(fd, "pipelineAuto"),
+      pipelineIntervalMin: interval,
+      pipelineAiVerify: bool(fd, "pipelineAiVerify"),
+      pipelineAiLimit: Math.min(100, Math.round(num(fd, "pipelineAiLimit", 10))),
+    })
+    .where(eq(schema.settings.id, 1))
     .run();
   refresh();
+  return {};
 }
 
 export async function saveSettings(fd: FormData): Promise<ActionResult> {
@@ -339,9 +393,17 @@ export type SaveResearchItemInput = {
   competitorCount: number | null;
   weightG: number;
   memo: string;
+  jan?: string | null;
+  ebayQuery?: string | null;
+  matchMethod?: string | null;
+  matchConfidence?: string | null;
+  /** リサーチ時の AI 判定（チェックしていれば） */
+  ai?: { verdict: "same" | "different" | "unsure" | "error"; reason: string } | null;
 };
 
-export async function saveResearchItem(i: SaveResearchItemInput): Promise<ActionResult> {
+export async function saveResearchItem(
+  i: SaveResearchItemInput,
+): Promise<ActionResult & { status?: ProductStatus; note?: string }> {
   const fd = new FormData();
   const set = (k: string, v: string | number | boolean | null) => {
     if (v === null || v === undefined) return;
@@ -364,7 +426,30 @@ export async function saveResearchItem(i: SaveResearchItemInput): Promise<Action
   set("competitorCount", i.competitorCount);
   set("weightG", i.weightG);
   set("memo", i.memo);
-  return saveProduct(fd);
+  set("jan", i.jan ?? null);
+  set("ebayQuery", i.ebayQuery ?? null);
+  set("matchMethod", i.matchMethod ?? null);
+  set("matchConfidence", i.matchConfidence ?? null);
+  set("actor", "research");
+  const res = await saveProduct(fd);
+  if (res.error || !res.id) return res;
+  // 保存したらすぐ、この商品だけ「検証 → 利益計算」を通す
+  const { recordVerification, runPipeline } = await import("@/lib/pipeline");
+  if (i.ai && i.ai.verdict !== "error")
+    recordVerification(res.id, { verdict: i.ai.verdict, method: "ai", reason: i.ai.reason, model: null });
+  await runPipeline({ productIds: [res.id], trigger: "save" });
+  const p = db.select().from(schema.products).where(eq(schema.products.id, res.id)).get();
+  const ck = db
+    .select()
+    .from(schema.profitChecks)
+    .where(eq(schema.profitChecks.productId, res.id))
+    .orderBy(desc(schema.profitChecks.id))
+    .get();
+  refresh();
+  return {
+    status: p?.status,
+    note: p?.status === "candidate" ? "同じ商品かの確認待ち" : p?.status === "verified" ? ck?.reason : undefined,
+  };
 }
 
 export async function saveResearchDefaults(fd: FormData): Promise<ActionResult> {

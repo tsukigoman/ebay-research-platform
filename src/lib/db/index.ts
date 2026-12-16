@@ -120,6 +120,38 @@ UPDATE settings SET default_domestic_shipping_jpy = 1000 WHERE default_domestic_
   `
 ALTER TABLE settings ADD COLUMN fee_tax_rate REAL NOT NULL DEFAULT 10;
 `,
+  // v10: 商品の状態（候補→検証済→利益OK→…→発送済）と、各担当（検証・利益計算）の記録
+  `
+ALTER TABLE products ADD COLUMN jan TEXT;
+ALTER TABLE products ADD COLUMN ebay_query TEXT;
+ALTER TABLE products ADD COLUMN match_method TEXT;
+ALTER TABLE products ADD COLUMN match_confidence TEXT;
+CREATE TABLE IF NOT EXISTS verifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL,
+  verdict TEXT NOT NULL, method TEXT NOT NULL, reason TEXT NOT NULL, model TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS profit_checks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL,
+  fx_rate REAL NOT NULL, price_usd REAL NOT NULL, source_price_jpy REAL NOT NULL,
+  profit_jpy REAL, margin_pct REAL, passed INTEGER NOT NULL, reason TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS status_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, product_id INTEGER NOT NULL,
+  from_status TEXT, to_status TEXT NOT NULL, actor TEXT NOT NULL, note TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_verif_product ON verifications(product_id);
+CREATE INDEX IF NOT EXISTS idx_profitck_product ON profit_checks(product_id);
+CREATE INDEX IF NOT EXISTS idx_statushist_product ON status_history(product_id);
+ALTER TABLE settings ADD COLUMN pipeline_auto INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN pipeline_interval_min INTEGER NOT NULL DEFAULT 30;
+ALTER TABLE settings ADD COLUMN pipeline_ai_verify INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE settings ADD COLUMN pipeline_ai_limit INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE settings ADD COLUMN pipeline_last_run_at TEXT;
+ALTER TABLE settings ADD COLUMN pipeline_last_summary TEXT;
+`,
 ];
 
 function migrate(sqlite: SqliteDatabase) {

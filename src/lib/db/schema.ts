@@ -1,4 +1,5 @@
 import { integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { PRODUCT_STATUSES } from "../status";
 
 export const settings = sqliteTable("settings", {
   id: integer("id").primaryKey(),
@@ -41,6 +42,15 @@ export const settings = sqliteTable("settings", {
   ebayPriceBasis: text("ebay_price_basis", { enum: ["p25", "median"] }).notNull().default("p25"),
   defaultDomesticShippingJpy: real("default_domestic_shipping_jpy").notNull().default(1000),
   aiVerifyModel: text("ai_verify_model").notNull().default("claude-opus-5-5"),
+  /** 検証・利益計算を一定間隔で自動実行する */
+  pipelineAuto: integer("pipeline_auto", { mode: "boolean" }).notNull().default(false),
+  pipelineIntervalMin: integer("pipeline_interval_min").notNull().default(30),
+  /** 自動検証で AI（有料）を使う */
+  pipelineAiVerify: integer("pipeline_ai_verify", { mode: "boolean" }).notNull().default(false),
+  /** 1回の実行で AI に確認させる上限件数 */
+  pipelineAiLimit: integer("pipeline_ai_limit").notNull().default(10),
+  pipelineLastRunAt: text("pipeline_last_run_at"),
+  pipelineLastSummary: text("pipeline_last_summary"),
   excludeWords: text("exclude_words").notNull().default("オリパ 福袋 くじ ガチャ スリーブ ローダー デッキシールド 空箱 ストレージ"),
 });
 
@@ -98,7 +108,13 @@ export const products = sqliteTable("products", {
   widthCm: real("width_cm").notNull().default(0),
   heightCm: real("height_cm").notNull().default(0),
   imageUrl: text("image_url"),
-  status: text("status", { enum: ["candidate", "listed", "excluded"] }).notNull().default("candidate"),
+  status: text("status", { enum: PRODUCT_STATUSES }).notNull().default("candidate"),
+  /** JAN コード（分かる場合） */
+  jan: text("jan"),
+  /** eBay で同じ商品を探すのに使った語（JAN・型番・キーワード） */
+  ebayQuery: text("ebay_query"),
+  matchMethod: text("match_method"),
+  matchConfidence: text("match_confidence"),
   assignee: text("assignee"),
   memo: text("memo"),
   createdAt: text("created_at").notNull(),
@@ -149,5 +165,43 @@ export const alerts = sqliteTable("alerts", {
   message: text("message").notNull(),
   notifiedVia: text("notified_via"),
   readAt: text("read_at"),
+  createdAt: text("created_at").notNull(),
+});
+
+/** 同じ商品かの検証結果（検証担当が書き込む） */
+export const verifications = sqliteTable("verifications", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  productId: integer("product_id").notNull(),
+  verdict: text("verdict", { enum: ["same", "different", "unsure"] }).notNull(),
+  /** jan=JAN一致（ルール） / ai=AI 調査員 / manual=人が確認 */
+  method: text("method", { enum: ["jan", "ai", "manual"] }).notNull(),
+  reason: text("reason").notNull(),
+  model: text("model"),
+  createdAt: text("created_at").notNull(),
+});
+
+/** 純利益の計算記録（利益計算担当が書き込む） */
+export const profitChecks = sqliteTable("profit_checks", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  productId: integer("product_id").notNull(),
+  fxRate: real("fx_rate").notNull(),
+  priceUsd: real("price_usd").notNull(),
+  sourcePriceJpy: real("source_price_jpy").notNull(),
+  profitJpy: real("profit_jpy"),
+  marginPct: real("margin_pct"),
+  passed: integer("passed", { mode: "boolean" }).notNull(),
+  reason: text("reason").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
+/** 状態の変更履歴（いつ・どの担当が・どの状態にしたか） */
+export const statusHistory = sqliteTable("status_history", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  productId: integer("product_id").notNull(),
+  fromStatus: text("from_status"),
+  toStatus: text("to_status").notNull(),
+  /** research / verify / profit / user */
+  actor: text("actor").notNull(),
+  note: text("note"),
   createdAt: text("created_at").notNull(),
 });

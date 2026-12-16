@@ -17,6 +17,10 @@ import { AI_MODELS } from "@/lib/ai-models";
 import type { AiVerdict } from "@/lib/ai-verify";
 import type { AppSettings } from "@/lib/types";
 import { cn, intFmt, pctFmt, usd, yen } from "@/lib/utils";
+import { STATUS_LABEL, type ProductStatus } from "@/lib/status";
+
+/** 保存した直後の状態（保存と同時に「検証 → 利益計算」を通す） */
+type SavedInfo = { status: ProductStatus | null; note: string | null };
 
 export function AutoResearch({
   settings,
@@ -46,12 +50,12 @@ export function AutoResearch({
   const aiModel = AI_MODELS.find((x) => x.id === settings.aiVerifyModel) ?? AI_MODELS[0];
   const [data, setData] = useState<ResearchResponse | null>(null);
   const [pending, start] = useTransition();
-  const [saved, setSaved] = useState<Set<string>>(new Set());
+  const [saved, setSaved] = useState<Map<string, SavedInfo>>(new Map());
   const nothingConfigured = !configured.ebay && !configured.rakuten && !configured.yahoo && !configured.amazon;
 
   const run = () =>
     start(async () => {
-      setSaved(new Set());
+      setSaved(new Map());
       setData(
         await runKeywordResearch({
           jpKeyword: jp,
@@ -337,8 +341,8 @@ export function AutoResearch({
                       condition={condition}
                       payoneerRate={settings.payoneerRate}
                       fxRate={settings.fxRate}
-                      saved={saved.has(o.url)}
-                      onSaved={() => setSaved((s) => new Set(s).add(o.url))}
+                      saved={saved.get(o.url) ?? null}
+                      onSaved={(info) => setSaved((s) => new Map(s).set(o.url, info))}
                       onRowsUpdated={(updated) =>
                         setData((d) =>
                           d
@@ -596,8 +600,8 @@ function OfferRow({
   condition: "new" | "used" | "any";
   payoneerRate: number;
   fxRate: number;
-  saved: boolean;
-  onSaved: () => void;
+  saved: SavedInfo | null;
+  onSaved: (info: SavedInfo) => void;
   onRowsUpdated: (rows: ResearchRow[]) => void;
 }) {
   const [shipEdit, setShipEdit] = useState<string | null>(null);
@@ -791,9 +795,17 @@ function OfferRow({
       <td className="px-3 py-2.5 text-right font-mono whitespace-nowrap tabular-nums">{canSave ? pctFmt(r.marginPct) : "—"}</td>
       <td className="px-3 py-2.5 text-right whitespace-nowrap">
         {saved ? (
-          <span className="inline-flex items-center gap-1 text-xs text-positive">
-            <Check className="size-3.5" />
-            保存済み
+          <span className="inline-flex flex-col items-end gap-0.5 text-xs">
+            <span className="inline-flex items-center gap-1 text-positive">
+              <Check className="size-3.5" />
+              保存済み
+            </span>
+            {saved.status && (
+              <Badge tone={saved.status === "profit_ok" ? "positive" : saved.status === "excluded" ? "negative" : "warning"}>
+                {STATUS_LABEL[saved.status]}
+              </Badge>
+            )}
+            {saved.note && <span className="max-w-[160px] text-[10px] whitespace-normal text-muted-foreground">{saved.note}</span>}
           </span>
         ) : (
           <Button
@@ -818,10 +830,15 @@ function OfferRow({
                   ebayImageUrl: sample?.imageUrl ?? null,
                   competitorCount: m.method === "keyword" ? (data.ebay?.jpCompetitors ?? null) : null,
                   weightG: data.weightG,
+                  jan: o.jan ?? (m.method === "jan" ? m.query : null),
+                  ebayQuery: m.query,
+                  matchMethod: m.method,
+                  matchConfidence: m.confidence,
+                  ai: o.ai ? { verdict: o.ai.verdict, reason: o.ai.reason } : null,
                   memo: `自動リサーチ／eBay ${MATCH_LABEL[m.method]}${m.query ? `「${m.query}」` : ""} ${usd(m.basisUsd)}（${m.count}件・信頼度${CONFIDENCE_LABEL[m.confidence]}）${o.ai ? `／AI：${o.ai.reason}` : ""}${o.shippingEstimated ? `／国内送料は概算 ${yen(o.shippingUsedJpy)}（要確認）` : ""}${o.damaged ? "／訳あり・箱傷みの可能性" : ""}`,
                 });
                 if (res.error) setError(res.error);
-                else onSaved();
+                else onSaved({ status: res.status ?? null, note: res.note ?? null });
               })
             }
           >

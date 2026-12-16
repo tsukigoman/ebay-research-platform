@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { Fragment, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import {
   createColumnHelper,
@@ -11,8 +11,10 @@ import {
   useTable,
   type SortingState,
 } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, ArrowUpDown, ExternalLink, Plus, Search, Trash2 } from "lucide-react";
-import { deleteProduct } from "@/app/actions";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, ExternalLink, Play, Plus, Search, Trash2 } from "lucide-react";
+import { deleteProduct, runPipelineNow, verifyProductManually } from "@/app/actions";
+import type { ProductPipelineInfo, StepSummary } from "@/lib/pipeline";
+import { ACTOR_LABEL, STATUS_FLOW, STATUS_OWNER, type ProductStatus, type StatusActor } from "@/lib/status";
 import { PageHeader } from "@/components/page-header";
 import { ProductForm, emptyForm, formFromRow } from "@/components/product-form";
 import { Badge } from "@/components/ui/badge";
@@ -124,7 +126,7 @@ function ProductCell({ r }: { r: ProductRow }) {
         <div className="mt-1 flex flex-wrap items-center gap-1">
           <Badge tone="accent">{PLATFORM_LABEL[r.source.platform]}</Badge>
           <Badge>{r.condition === "new" ? "新品" : "中古"}</Badge>
-          {r.status !== "candidate" && <Badge tone={r.status === "listed" ? "warning" : "neutral"}>{STATUS_LABEL[r.status]}</Badge>}
+          <Badge tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Badge>
           {r.isTarget && <Badge tone="positive">狙い目</Badge>}
           {r.result.shippingOutOfRange && <Badge tone="warning">送料表外</Badge>}
           {r.source.taxTreatment === "none" && <Badge>インボイスなし</Badge>}
@@ -133,6 +135,19 @@ function ProductCell({ r }: { r: ProductRow }) {
     </div>
   );
 }
+
+const STATUS_TONE: Record<ProductStatus, "positive" | "warning" | "neutral" | "negative" | "accent"> = {
+  candidate: "neutral",
+  verified: "accent",
+  profit_ok: "positive",
+  listed: "warning",
+  sold: "warning",
+  awaiting_purchase: "warning",
+  purchased: "accent",
+  received: "accent",
+  shipped: "neutral",
+  excluded: "negative",
+};
 
 function Thumb({ src, label }: { src: string | null; label: string }) {
   return src ? (
@@ -147,7 +162,7 @@ type Filters = {
   q: string;
   condition: "" | "new" | "used";
   platform: "" | Platform;
-  status: "" | "candidate" | "listed" | "excluded";
+  status: "" | ProductStatus;
   targetOnly: boolean;
   inStockOnly: boolean;
   minProfit: string;
@@ -170,7 +185,15 @@ const EMPTY: Filters = {
   maxSource: "",
 };
 
-export function ResearchView({ bundle, rows }: { bundle: SettingsBundle; rows: ProductRow[] }) {
+export function ResearchView({
+  bundle,
+  rows,
+  pipeline,
+}: {
+  bundle: SettingsBundle;
+  rows: ProductRow[];
+  pipeline: Record<number, ProductPipelineInfo>;
+}) {
   const [filters, setFilters] = useState<Filters>(EMPTY);
   const [sorting, setSorting] = useState<SortingState>([{ id: "profit", desc: true }]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -258,6 +281,8 @@ export function ResearchView({ bundle, rows }: { bundle: SettingsBundle; rows: P
         </div>
         {fx.needed && <FxReviewBanner reasons={fx.reasons} link />}
 
+        <PipelineCard rows={rows} settings={bundle.settings} onPick={(st) => set("status", st)} />
+
         <Card className="flex flex-col gap-3 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[220px] flex-1">
@@ -283,7 +308,7 @@ export function ResearchView({ bundle, rows }: { bundle: SettingsBundle; rows: P
               ))}
             </Select>
             <Select className="w-auto" value={filters.status} onChange={(e) => set("status", e.target.value as Filters["status"])}>
-              <option value="">候補＋出品中</option>
+              <option value="">除外以外すべて</option>
               {Object.entries(STATUS_LABEL).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}のみ
@@ -425,6 +450,7 @@ export function ResearchView({ bundle, rows }: { bundle: SettingsBundle; rows: P
             <p className="rounded-lg border border-dashed px-4 py-3 text-xs text-muted-foreground">
               競合セラーの一覧はフェーズ3（eBay API 連携）で表示されます。
             </p>
+            <PipelinePanel r={selected} info={pipeline[selected.id]} />
             <ProductForm key={selected.id} bundle={bundle} initial={formFromRow(selected, bundle)} submitLabel="変更を保存" />
             <div className="flex justify-start border-t pt-4">
               <Button
@@ -519,6 +545,191 @@ function Mini({ label, value }: { label: string; value: string }) {
     <div className="rounded-lg border bg-card px-3 py-2">
       <div className="text-[10px] text-muted-foreground">{label}</div>
       <div className="font-mono text-base font-semibold tabular-nums">{value}</div>
+    </div>
+  );
+}
+
+type Summary = StepSummary & { trigger?: string };
+
+function summaryText(s: Summary) {
+  const parts = [
+    s.verified && `検証済へ ${s.verified}件`,
+    s.excluded && `別商品で除外 ${s.excluded}件`,
+    s.profitOk && `利益OK ${s.profitOk}件`,
+    s.profitNg && `基準未満 ${s.profitNg}件`,
+    s.needsReview && `確認待ち ${s.needsReview}件`,
+    s.aiChecked && `AI 確認 ${s.aiChecked}件`,
+  ].filter(Boolean);
+  return parts.length ? parts.join("・") : "進める商品はありませんでした";
+}
+
+/** 「候補 → 検証済 → 利益OK → …」の件数と、今すぐ実行ボタン */
+function PipelineCard({
+  rows,
+  settings,
+  onPick,
+}: {
+  rows: ProductRow[];
+  settings: SettingsBundle["settings"];
+  onPick: (s: ProductStatus) => void;
+}) {
+  const [pending, start] = useTransition();
+  const [result, setResult] = useState<{ text: string; errors: string[] } | null>(null);
+  const count = (s: ProductStatus) => rows.filter((r) => r.status === s).length;
+  const last = (() => {
+    try {
+      return settings.pipelineLastSummary ? (JSON.parse(settings.pipelineLastSummary) as Summary) : null;
+    } catch {
+      return null;
+    }
+  })();
+  return (
+    <Card className="flex flex-col gap-3 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-sm font-medium">商品の流れ</div>
+          <div className="text-[11px] text-muted-foreground">
+            候補 → 検証済 → 利益OK までは自動で進みます。出品と購入は必ずあなたが押します
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Link href="/settings#pipeline" className="text-[11px] text-accent hover:underline">
+            {settings.pipelineAuto ? `自動実行：${settings.pipelineIntervalMin}分ごと` : "自動実行：オフ"}
+          </Link>
+          <Button
+            size="sm"
+            disabled={pending}
+            onClick={() =>
+              start(async () => {
+                const r = await runPipelineNow();
+                setResult(r.error ? { text: r.error, errors: [] } : { text: summaryText(r.summary!), errors: r.summary!.errors });
+              })
+            }
+          >
+            <Play className="size-3.5" />
+            {pending ? "実行中…" : "検証と利益計算を今すぐ実行"}
+          </Button>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-1">
+        {STATUS_FLOW.map((st, i) => (
+          <Fragment key={st}>
+            {i > 0 && <ChevronRight className="size-3 text-muted-foreground" />}
+            <button
+              onClick={() => onPick(st)}
+              title={STATUS_OWNER[st] ? `担当：${STATUS_OWNER[st]}` : "この段階はこれから作ります"}
+              className={cn(
+                "rounded-md border px-2 py-1 text-xs transition hover:bg-muted",
+                i > 2 && count(st) === 0 && "opacity-50",
+              )}
+            >
+              {STATUS_LABEL[st]} <span className="font-mono font-semibold tabular-nums">{count(st)}</span>
+            </button>
+          </Fragment>
+        ))}
+      </div>
+      {(result || last) && (
+        <div className="text-[11px] text-muted-foreground">
+          {result ? (
+            <>今回の結果：{result.text}</>
+          ) : (
+            last &&
+            settings.pipelineLastRunAt && (
+              <>
+                前回（{new Date(settings.pipelineLastRunAt).toLocaleString("ja-JP")}・{last.trigger === "auto" ? "自動" : "手動"}）：
+                {summaryText(last)}
+              </>
+            )
+          )}
+          {(result?.errors ?? last?.errors ?? []).map((e) => (
+            <div key={e} className="text-warning">
+              ⚠ {e}
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+const VERDICT_LABEL = { same: "同じ商品", different: "別の商品", unsure: "判断できず" } as const;
+const METHOD_LABEL = { jan: "JAN一致", ai: "AI 調査員", manual: "人の確認" } as const;
+
+/** 商品の詳細：検証・利益計算の結果と、状態の履歴 */
+function PipelinePanel({ r, info }: { r: ProductRow; info: ProductPipelineInfo | undefined }) {
+  const [pending, start] = useTransition();
+  const v = info?.verifications[0];
+  const pc = info?.profitChecks[0];
+  const canVerify = r.status === "candidate" || r.status === "excluded" || r.status === "verified" || r.status === "profit_ok";
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-xs">
+      <div className="flex items-center justify-between">
+        <span className="font-medium">状態：{STATUS_LABEL[r.status]}</span>
+        {STATUS_OWNER[r.status] && <span className="text-muted-foreground">次の担当：{STATUS_OWNER[r.status]}</span>}
+      </div>
+      <div>
+        <div className="text-[10px] text-muted-foreground">同じ商品か（検証）</div>
+        {v ? (
+          <div className="mt-0.5">
+            <Badge tone={v.verdict === "same" ? "positive" : v.verdict === "different" ? "negative" : "warning"}>
+              {VERDICT_LABEL[v.verdict]}
+            </Badge>{" "}
+            <span className="text-muted-foreground">（{METHOD_LABEL[v.method]}）</span> {v.reason}
+          </div>
+        ) : (
+          <div className="mt-0.5 text-muted-foreground">
+            まだ確認していません。JAN コードで一致しない商品は、AI（設定でオン）かあなたの確認が必要です
+          </div>
+        )}
+        {canVerify && (
+          <div className="mt-2 flex gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={() => start(() => verifyProductManually(r.id, "same"))}
+            >
+              同じ商品です
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={() => start(() => verifyProductManually(r.id, "different"))}
+            >
+              別の商品（除外）
+            </Button>
+          </div>
+        )}
+      </div>
+      <div>
+        <div className="text-[10px] text-muted-foreground">利益の判定（最新）</div>
+        {pc ? (
+          <div className="mt-0.5">
+            <Badge tone={pc.passed ? "positive" : "warning"}>{pc.passed ? "基準クリア" : "基準未満"}</Badge> {pc.reason}
+            <span className="ml-1 text-muted-foreground">
+              （レート ¥{pc.fxRate.toFixed(2)}・{new Date(pc.createdAt).toLocaleString("ja-JP")}）
+            </span>
+          </div>
+        ) : (
+          <div className="mt-0.5 text-muted-foreground">検証済になると計算します</div>
+        )}
+      </div>
+      {!!info?.history.length && (
+        <details>
+          <summary className="cursor-pointer text-[10px] text-muted-foreground">状態の履歴</summary>
+          <ul className="mt-1 flex flex-col gap-0.5">
+            {info.history.map((h, i) => (
+              <li key={i} className="text-muted-foreground">
+                {new Date(h.createdAt).toLocaleString("ja-JP")}　
+                {h.fromStatus ? `${STATUS_LABEL[h.fromStatus as ProductStatus] ?? h.fromStatus} → ` : ""}
+                {STATUS_LABEL[h.toStatus as ProductStatus] ?? h.toStatus}（{ACTOR_LABEL[h.actor as StatusActor] ?? h.actor}）
+                {h.note ? `：${h.note}` : ""}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }

@@ -1,7 +1,8 @@
 import type { FeeProfile, ProfitResult, ProfitSettings, ShippingTier } from "./profit";
 
 export type Platform = "rakuten" | "yahoo" | "amazon" | "mercari" | "other";
-export type ProductStatus = "candidate" | "listed" | "excluded";
+import type { ProductStatus } from "./status";
+export { STATUS_LABEL, type ProductStatus } from "./status";
 
 export const PLATFORM_LABEL: Record<Platform, string> = {
   rakuten: "楽天",
@@ -16,12 +17,6 @@ export const TAX_TREATMENT_LABEL: Record<TaxTreatment, string> = {
   invoice: "インボイスあり（全額控除）",
   none: "インボイスなし（経過措置）",
   kobutsu: "古物商特例（全額控除・帳簿記載が必要）",
-};
-
-export const STATUS_LABEL: Record<ProductStatus, string> = {
-  candidate: "候補",
-  listed: "出品中",
-  excluded: "除外",
 };
 
 export type AppSettings = ProfitSettings & {
@@ -41,6 +36,14 @@ export type AppSettings = ProfitSettings & {
   aiVerifyModel: string;
   /** 自動リサーチで除外するワード（スペース区切り） */
   excludeWords: string;
+  /** 「検証 → 利益計算」の自動実行 */
+  pipelineAuto: boolean;
+  pipelineIntervalMin: number;
+  pipelineAiVerify: boolean;
+  pipelineAiLimit: number;
+  pipelineLastRunAt: string | null;
+  /** 前回の結果（JSON） */
+  pipelineLastSummary: string | null;
   /** インボイスなし仕入れの控除割合 (%) */
   nonInvoiceCreditRate: number;
   targetMinProfit: number;
