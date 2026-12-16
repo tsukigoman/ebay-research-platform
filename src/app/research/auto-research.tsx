@@ -2,7 +2,7 @@
 
 import { Fragment, useState, useTransition } from "react";
 import Link from "next/link";
-import { Bot, Check, ExternalLink, Loader2, Search, TriangleAlert } from "lucide-react";
+import { Bot, Check, ExternalLink, Loader2, Search, Sparkles, TriangleAlert } from "lucide-react";
 import { runKeywordResearch, saveResearchItem, updateShopShipping } from "@/app/actions";
 import { ProfitBreakdown } from "@/components/profit-breakdown";
 import { Badge } from "@/components/ui/badge";
@@ -11,6 +11,7 @@ import { Card } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/input";
 import type { ResearchResponse, ResearchRow } from "@/lib/research";
 import { CONFIDENCE_LABEL, MATCH_LABEL } from "@/lib/matching";
+import { pickSameProducts } from "@/lib/pickup";
 import { AI_MODELS } from "@/lib/ai-models";
 import type { AiVerdict } from "@/lib/ai-verify";
 import type { AppSettings } from "@/lib/types";
@@ -279,6 +280,8 @@ export function AutoResearch({
         </div>
       )}
 
+      {data && <SameProductPickup data={data} />}
+
       {data?.ebay && <EbayMarketCard m={data.ebay} />}
 
       {data && (
@@ -349,6 +352,121 @@ export function AutoResearch({
           )}
         </Card>
       )}
+    </div>
+  );
+}
+
+/** eBay にも同じ商品（JAN・型番一致、AI 判定）があったものだけを上にまとめて表示する */
+function SameProductPickup({ data }: { data: ResearchResponse }) {
+  const picks = pickSameProducts(data.offers);
+  return (
+    <Card className="overflow-hidden border-positive/40 bg-positive/[0.03]">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-positive/20 px-4 py-3">
+        <div>
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+            <Sparkles className="size-4 text-positive" />
+            eBay にも同じ商品があったもの
+          </h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            JAN コードか型番が eBay の出品と一致した商品だけを並べています
+            {data.aiChecked > 0 ? "（AI が「別商品の可能性」とした物は除外、「同じ商品」とした物を先頭に）" : ""}
+            。仕入れ前に「eBay の出品」で中身・数量が同じか確かめてください。
+          </p>
+        </div>
+        <span className="text-xs font-medium text-positive">{picks.length} 件</span>
+      </div>
+      {picks.length === 0 ? (
+        <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+          {data.matchedEach
+            ? `今回は、eBay で同じ商品（JAN・型番が一致）は見つかりませんでした（上位 ${data.matchedCount} 件を確認）。下の一覧の価格はキーワード全体の相場です。`
+            : "「商品ごとに eBay で同じ商品を探す」がオフのため、同じ商品の確認はしていません。"}
+        </p>
+      ) : (
+        <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
+          {picks.map((o) => (
+            <PickupCard key={o.url} o={o} />
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function PickupCard({ o }: { o: ResearchRow }) {
+  const m = o.match;
+  const r = o.result;
+  const p = r.profitJpy;
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border bg-card p-3">
+      <div className="flex gap-3">
+        {o.imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={o.imageUrl} alt="" className="size-14 shrink-0 rounded-md border object-cover" referrerPolicy="no-referrer" />
+        ) : (
+          <div className="size-14 shrink-0 rounded-md border bg-muted" />
+        )}
+        <div className="min-w-0">
+          <a href={o.url} target="_blank" rel="noreferrer" className="line-clamp-2 text-sm hover:text-accent hover:underline" title={o.title}>
+            {o.title}
+          </a>
+          <div className="mt-1 flex flex-wrap gap-1">
+            <Badge tone="accent">{o.platform === "rakuten" ? "楽天" : o.platform === "amazon" ? "Amazon" : "Yahoo!"}</Badge>
+            <Badge tone={m.confidence === "high" ? "positive" : m.confidence === "mid" ? "accent" : "warning"}>
+              {MATCH_LABEL[m.method]}・信頼度{CONFIDENCE_LABEL[m.confidence]}
+            </Badge>
+            {o.ai && <AiBadge v={o.ai} />}
+            {o.damaged && <Badge tone="negative">訳あり・箱傷み？</Badge>}
+            {!o.inStock && <Badge tone="negative">在庫切れ</Badge>}
+          </div>
+        </div>
+      </div>
+      <dl className="grid grid-cols-3 gap-2 text-center">
+        <div className="rounded-md bg-muted/50 px-2 py-1.5">
+          <dt className="text-[10px] text-muted-foreground">eBay 価格</dt>
+          <dd className="font-mono text-sm font-medium tabular-nums">{usd(m.basisUsd)}</dd>
+          <dd className="text-[10px] text-muted-foreground tabular-nums">≒ {yen(r.revenueJpy)}</dd>
+        </div>
+        <div className="rounded-md bg-muted/50 px-2 py-1.5">
+          <dt className="text-[10px] text-muted-foreground">仕入れ（送料込）</dt>
+          <dd className="font-mono text-sm font-medium tabular-nums">{yen(o.totalCostJpy)}</dd>
+          <dd className={cn("text-[10px] tabular-nums", o.shippingSource === "estimate" ? "text-warning" : "text-muted-foreground")}>
+            送料 {yen(o.shippingUsedJpy)}
+            {o.shippingSource === "estimate" && "（概算）"}
+          </dd>
+        </div>
+        <div className="rounded-md bg-muted/50 px-2 py-1.5">
+          <dt className="text-[10px] text-muted-foreground">純利益</dt>
+          <dd
+            className={cn(
+              "font-mono text-sm font-semibold tabular-nums",
+              p === null ? "text-muted-foreground" : p >= 0 ? "text-positive" : "text-negative",
+            )}
+          >
+            {yen(p)}
+          </dd>
+          <dd className="text-[10px] text-muted-foreground tabular-nums">利益率 {pctFmt(r.marginPct)}</dd>
+        </div>
+      </dl>
+      <div className="flex items-center gap-3 text-[11px] whitespace-nowrap">
+        {m.sample?.url && (
+          <a href={m.sample.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-accent hover:underline" title={m.sample.title}>
+            <ExternalLink className="size-3" />
+            eBay の出品
+          </a>
+        )}
+        {m.query && (
+          <a
+            href={`https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(m.query)}&LH_Sold=1&LH_Complete=1`}
+            target="_blank"
+            rel="noreferrer"
+            className="flex items-center gap-1 text-accent hover:underline"
+          >
+            <ExternalLink className="size-3" />
+            売れた価格（Sold）
+          </a>
+        )}
+        <span className="ml-auto text-muted-foreground">{m.count}件から計算</span>
+      </div>
     </div>
   );
 }
