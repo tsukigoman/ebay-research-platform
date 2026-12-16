@@ -7,6 +7,11 @@ import {
   saveApiCredentials,
   saveResearchDefaults,
   savePipelineSettings,
+  disconnectEbay,
+  finishEbayConnect,
+  loadEbayPolicies,
+  saveEbaySellSettings,
+  startEbayConnect,
   testApiConnection,
   deleteFeeProfile,
   deleteShippingService,
@@ -385,6 +390,7 @@ function ApiKeys({ status, settings }: { status: Record<string, string | null>; 
       </form>
       <ResearchDefaults settings={settings} />
       <PipelineSettings settings={settings} />
+      <EbaySellSettings settings={settings} credentials={status} />
     </div>
   );
 }
@@ -442,6 +448,191 @@ function ResearchDefaults({ settings }: { settings: AppSettings }) {
               ))}
             </Select>
           </Field>
+        </div>
+      </Card>
+    </form>
+  );
+}
+
+type Policies = { fulfillment: { id: string; name: string; summary: string }[]; payment: { id: string; name: string; summary: string }[]; return: { id: string; name: string; summary: string }[] };
+
+function EbaySellSettings({ settings, credentials }: { settings: AppSettings; credentials: Record<string, string | null> }) {
+  const [pending, start] = useTransition();
+  const [saved, flash] = useSaved();
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const [ruName, setRuName] = useState(credentials.ebayRuName ?? "");
+  const [pasted, setPasted] = useState("");
+  const [policies, setPolicies] = useState<Policies | null>(null);
+  const connected = !!credentials.ebayRefreshToken;
+  const loc = (() => {
+    try {
+      return settings.ebayLocationJson ? (JSON.parse(settings.ebayLocationJson) as { postalCode: string; stateOrProvince: string; city: string }) : null;
+    } catch {
+      return null;
+    }
+  })();
+  const policySet = !!(settings.ebayFulfillmentPolicyId && settings.ebayPaymentPolicyId && settings.ebayReturnPolicyId);
+  const run = (fn: () => Promise<void>) =>
+    start(async () => {
+      setError(null);
+      setInfo(null);
+      try {
+        await fn();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "失敗しました");
+      }
+    });
+
+  return (
+    <form
+      id="ebay-sell"
+      action={(fd) =>
+        run(async () => {
+          const r = await saveEbaySellSettings(fd);
+          if (r.error) return setError(r.error);
+          flash();
+        })
+      }
+    >
+      <Card>
+        <CardHeader
+          title="eBay 出品の連携"
+          description="あなたの eBay アカウントに下書きを保存し、「出品OK」を押したときだけ公開するための設定です。手順は「API キーの登録手順」の 6 をご覧ください"
+          action={
+            <div className="flex items-center gap-3">
+              {error && <span className="max-w-md text-xs text-negative">{error}</span>}
+              {info && <span className="text-xs text-positive">{info}</span>}
+              <SaveButton pending={pending} saved={saved} />
+            </div>
+          }
+        />
+        <div className="flex flex-col gap-5 p-5">
+          <section className="flex flex-col gap-2">
+            <h3 className="text-xs font-semibold text-muted-foreground">① eBay アカウントの連携</h3>
+            {connected ? (
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <span className="text-positive">✓ 連携済み</span>
+                {settings.ebayRefreshExpiresAt && (
+                  <span className="text-xs text-muted-foreground">
+                    有効期限 {new Date(settings.ebayRefreshExpiresAt).toLocaleDateString("ja-JP")}（期限が来たらもう一度ログインしてください）
+                  </span>
+                )}
+                <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => run(async () => disconnectEbay())}>
+                  連携を解除
+                </Button>
+              </div>
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2">
+                <Field label="RuName（eBay Redirect URL name）" hint="eBay 開発者サイトの「User Tokens」で作った名前">
+                  <div className="flex gap-2">
+                    <Input value={ruName} onChange={(e) => setRuName(e.target.value)} placeholder="Taro_Yamada-TaroYama-ebayre-xxxxx" />
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={pending}
+                      onClick={() =>
+                        run(async () => {
+                          const r = await startEbayConnect(ruName);
+                          if (r.error) return setError(r.error);
+                          window.open(r.url, "_blank", "noopener");
+                          setInfo("開いたページで eBay にログインし、「同意する（Agree）」を押してください");
+                        })
+                      }
+                    >
+                      eBay にログイン
+                    </Button>
+                  </div>
+                </Field>
+                <Field label="ログイン後に表示されたページの URL" hint="アドレス欄の URL（code= を含む）をそのまま貼って「連携する」。5分以内に行ってください">
+                  <div className="flex gap-2">
+                    <Input value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder="https://…?code=…" />
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={pending || !pasted.trim()}
+                      onClick={() =>
+                        run(async () => {
+                          const r = await finishEbayConnect(pasted);
+                          if (r.error) return setError(r.error);
+                          setPasted("");
+                          setInfo("連携できました");
+                        })
+                      }
+                    >
+                      連携する
+                    </Button>
+                  </div>
+                </Field>
+              </div>
+            )}
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <div className="flex items-center gap-3">
+              <h3 className="text-xs font-semibold text-muted-foreground">② ビジネスポリシー（送料・支払い・返品）</h3>
+              {policySet && !policies && <span className="text-xs text-positive">✓ 設定済み</span>}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={pending || !connected}
+                onClick={() =>
+                  run(async () => {
+                    const r = await loadEbayPolicies();
+                    if (r.error) return setError(r.error);
+                    setPolicies(r.policies!);
+                    if (!r.policies!.fulfillment.length) setError("eBay にビジネスポリシーがまだありません。eBay の Seller Hub で作ってください");
+                  })
+                }
+              >
+                eBay から読み込む
+              </Button>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              利益計算は「送料込みの価格（送料無料）」で出しているので、送料のポリシーは送料無料（Free shipping）のものを選んでください。
+            </p>
+            {policies && (
+              <div className="grid gap-3 md:grid-cols-3">
+                {(
+                  [
+                    ["fulfillmentPolicyId", "送料（発送）", policies.fulfillment, settings.ebayFulfillmentPolicyId],
+                    ["paymentPolicyId", "支払い", policies.payment, settings.ebayPaymentPolicyId],
+                    ["returnPolicyId", "返品", policies.return, settings.ebayReturnPolicyId],
+                  ] as const
+                ).map(([name, label, list, current]) => (
+                  <Field key={name} label={label}>
+                    <Select name={name} defaultValue={current ?? list[0]?.id ?? ""}>
+                      {list.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                          {p.summary ? `（${p.summary}）` : ""}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <h3 className="text-xs font-semibold text-muted-foreground">③ 発送元（商品をいったん届けて、梱包・発送する場所）</h3>
+            <div className="grid gap-3 md:grid-cols-3">
+              <Field label="郵便番号">
+                <Input name="postalCode" defaultValue={loc?.postalCode ?? ""} placeholder="123-4567" />
+              </Field>
+              <Field label="都道府県（ローマ字）">
+                <Input name="stateOrProvince" defaultValue={loc?.stateOrProvince ?? ""} placeholder="Tokyo" />
+              </Field>
+              <Field label="市区町村（ローマ字）">
+                <Input name="city" defaultValue={loc?.city ?? ""} placeholder="Setagaya-ku" />
+              </Field>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              eBay の出品ページには市区町村と国（Japan）だけが表示されます。番地は入れません。
+            </p>
+          </section>
         </div>
       </Card>
     </form>

@@ -585,3 +585,169 @@ export async function getSalesHistory(input: {
   const [insights, items] = await Promise.all([insightsTask(), itemsTask()]);
   return { query, insights, items, errors };
 }
+
+// ───────────── 出品（英語の出品文 → eBay に下書き保存 → 人が「出品OK」） ─────────────
+
+export async function generateListingDraft(productId: number): Promise<ActionResult> {
+  const { generateDraft } = await import("@/lib/listing");
+  const r = await generateDraft(Number(productId));
+  refresh();
+  return r;
+}
+
+export async function saveListingDraft(productId: number, f: import("@/lib/listing").DraftForm): Promise<ActionResult> {
+  const { saveDraftForm } = await import("@/lib/listing");
+  saveDraftForm(Number(productId), {
+    titleEn: String(f.titleEn ?? ""),
+    descriptionEn: String(f.descriptionEn ?? ""),
+    aspects: (Array.isArray(f.aspects) ? f.aspects : [])
+      .filter((a) => a && typeof a.name === "string" && typeof a.value === "string")
+      .map((a) => ({ name: a.name.trim().slice(0, 65), value: a.value.trim().slice(0, 65) }))
+      .filter((a) => a.name),
+    categoryId: f.categoryId ? String(f.categoryId).replace(/\D/g, "") || null : null,
+    categoryName: f.categoryName ? String(f.categoryName).slice(0, 300) : null,
+    conditionNote: f.conditionNote ? String(f.conditionNote).slice(0, 1000) : null,
+    imageUrls: String(f.imageUrls ?? ""),
+    quantity: Number(f.quantity) || 1,
+  });
+  refresh();
+  return {};
+}
+
+export async function pushListingDraft(productId: number): Promise<ActionResult> {
+  const { pushDraft } = await import("@/lib/listing");
+  const r = await pushDraft(Number(productId));
+  refresh();
+  return r;
+}
+
+export async function publishListing(productId: number): Promise<ActionResult & { listingId?: string }> {
+  const { publishDraft } = await import("@/lib/listing");
+  const r = await publishDraft(Number(productId));
+  refresh();
+  return r;
+}
+
+export async function searchEbayCategories(q: string): Promise<{ items?: import("@/lib/integrations/ebay-sell").CategorySuggestion[]; error?: string }> {
+  const query = String(q ?? "").trim();
+  if (!query) return { items: [] };
+  const { getCredentials } = await import("@/lib/credentials");
+  const c = getCredentials();
+  if (!c.ebayAppId || !c.ebayCertId) return { error: "eBay の App ID と Cert ID を設定してください" };
+  try {
+    const { getEbayToken } = await import("@/lib/integrations/ebay");
+    const { suggestCategories } = await import("@/lib/integrations/ebay-sell");
+    return { items: await suggestCategories(await getEbayToken(c.ebayAppId, c.ebayCertId), query) };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "カテゴリを探せませんでした" };
+  }
+}
+
+/** eBay 出品の連携：RuName を保存して、ログイン画面の URL を返す */
+export async function startEbayConnect(ruName: string): Promise<{ url?: string; error?: string }> {
+  const { getCredentials, setCredential } = await import("@/lib/credentials");
+  const r = String(ruName ?? "").trim();
+  if (r) {
+    if (!/^[\w.-]{5,100}$/.test(r)) return { error: "RuName の形が正しくありません（例：Taro_Yamada-TaroYama-ebayre-abcdefg）" };
+    setCredential("ebayRuName", r);
+  }
+  const c = getCredentials();
+  if (!c.ebayAppId || !c.ebayCertId) return { error: "先に「API キー」で eBay の App ID と Cert ID を保存してください" };
+  if (!c.ebayRuName) return { error: "RuName を入れてください" };
+  const { consentUrl } = await import("@/lib/integrations/ebay-sell");
+  refresh();
+  return { url: consentUrl(c.ebayAppId, c.ebayRuName) };
+}
+
+/** ログイン後に表示されたページの URL を貼ってもらい、連携を完了する */
+export async function finishEbayConnect(pasted: string): Promise<ActionResult> {
+  const { getCredentials, setCredential } = await import("@/lib/credentials");
+  const { exchangeAuthCode, extractAuthCode } = await import("@/lib/integrations/ebay-sell");
+  const code = extractAuthCode(String(pasted ?? ""));
+  if (!code) return { error: "URL に「code=」が見つかりません。ログイン後に表示されたページの URL をそのまま貼ってください" };
+  const c = getCredentials();
+  if (!c.ebayAppId || !c.ebayCertId || !c.ebayRuName) return { error: "App ID・Cert ID・RuName を先に保存してください" };
+  try {
+    const r = await exchangeAuthCode({ appId: c.ebayAppId, certId: c.ebayCertId, ruName: c.ebayRuName, code });
+    setCredential("ebayRefreshToken", r.refreshToken);
+    db.update(schema.settings)
+      .set({ ebayUserConnectedAt: new Date().toISOString(), ebayRefreshExpiresAt: r.refreshExpiresAt })
+      .where(eq(schema.settings.id, 1))
+      .run();
+    refresh();
+    return {};
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "連携に失敗しました" };
+  }
+}
+
+export async function disconnectEbay() {
+  const { setCredential } = await import("@/lib/credentials");
+  setCredential("ebayRefreshToken", null);
+  db.update(schema.settings).set({ ebayUserConnectedAt: null, ebayRefreshExpiresAt: null }).where(eq(schema.settings.id, 1)).run();
+  refresh();
+}
+
+export async function loadEbayPolicies(): Promise<{ policies?: import("@/lib/integrations/ebay-sell").Policies; error?: string }> {
+  const { getCredentials } = await import("@/lib/credentials");
+  const c = getCredentials();
+  if (!c.ebayAppId || !c.ebayCertId || !c.ebayRefreshToken) return { error: "先に eBay アカウントを連携してください" };
+  try {
+    const { getPolicies, getUserToken } = await import("@/lib/integrations/ebay-sell");
+    const token = await getUserToken({ appId: c.ebayAppId, certId: c.ebayCertId, refreshToken: c.ebayRefreshToken });
+    return { policies: await getPolicies(token) };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "ポリシーを読み込めませんでした";
+    return {
+      error: /20403|not eligible|opted/i.test(msg)
+        ? `${msg}（eBay の「ビジネスポリシー」を有効にする必要があります。手順は API キーの登録手順をご覧ください）`
+        : msg,
+    };
+  }
+}
+
+export async function saveEbaySellSettings(fd: FormData): Promise<ActionResult> {
+  const postalCode = str(fd, "postalCode");
+  const state = str(fd, "stateOrProvince");
+  const city = str(fd, "city");
+  const policies = {
+    ebayFulfillmentPolicyId: str(fd, "fulfillmentPolicyId"),
+    ebayPaymentPolicyId: str(fd, "paymentPolicyId"),
+    ebayReturnPolicyId: str(fd, "returnPolicyId"),
+  };
+  const s = db.select().from(schema.settings).where(eq(schema.settings.id, 1)).get()!;
+  let locationKey = s.ebayLocationKey;
+  let locationJson = s.ebayLocationJson;
+  if (postalCode || state || city) {
+    if (!postalCode || !state || !city) return { error: "発送元は 郵便番号・都道府県・市区町村 をすべて入れてください" };
+    if (!/^\d{3}-?\d{4}$/.test(postalCode)) return { error: "郵便番号は 123-4567 の形で入れてください" };
+    const addr = { postalCode, stateOrProvince: state, city };
+    const json = JSON.stringify(addr);
+    if (json !== s.ebayLocationJson || !s.ebayLocationKey) {
+      const { getCredentials } = await import("@/lib/credentials");
+      const c = getCredentials();
+      if (!c.ebayAppId || !c.ebayCertId || !c.ebayRefreshToken) return { error: "発送元の登録には、先に eBay アカウントの連携が必要です" };
+      try {
+        const { ensureLocation, getUserToken } = await import("@/lib/integrations/ebay-sell");
+        const token = await getUserToken({ appId: c.ebayAppId, certId: c.ebayCertId, refreshToken: c.ebayRefreshToken });
+        // 住所を変えたときは別の名前で登録する（eBay 側の住所は上書きしない）
+        const key = `jp-${postalCode.replace(/\D/g, "")}`;
+        await ensureLocation(token, key, addr);
+        locationKey = key;
+        locationJson = json;
+      } catch (e) {
+        return { error: e instanceof Error ? e.message : "発送元を登録できませんでした" };
+      }
+    }
+  }
+  db.update(schema.settings)
+    .set({
+      ...Object.fromEntries(Object.entries(policies).filter(([, v]) => v)),
+      ebayLocationKey: locationKey,
+      ebayLocationJson: locationJson,
+    })
+    .where(eq(schema.settings.id, 1))
+    .run();
+  refresh();
+  return {};
+}

@@ -23,6 +23,8 @@ export type EbayListing = {
   condition: string | null;
   country: string | null;
   seller: string | null;
+  /** 出品のカテゴリ（いちばん下の階層） */
+  categoryId?: string | null;
 };
 
 export type EbaySearchResult = { total: number; listings: EbayListing[] };
@@ -81,6 +83,8 @@ type RawSummary = {
   condition?: string;
   itemLocation?: { country?: string };
   seller?: { username?: string };
+  leafCategoryIds?: string[];
+  categories?: { categoryId?: string }[];
 };
 
 export function parseEbaySearch(json: unknown): EbaySearchResult {
@@ -99,6 +103,7 @@ export function parseEbaySearch(json: unknown): EbaySearchResult {
         condition: s.condition ?? null,
         country: s.itemLocation?.country ?? null,
         seller: s.seller?.username ?? null,
+        categoryId: s.leafCategoryIds?.[0] ?? s.categories?.[0]?.categoryId ?? null,
       };
     });
   return { total: j.total ?? listings.length, listings };
