@@ -222,7 +222,7 @@ export function BestsellersView({
             label="AI で同じ商品か確かめる"
             hint={
               configured.anthropic
-                ? `JAN が完全に一致したものは AI なし。ほかは Haiku が確認し、出品OKになりそうなものは2人目も確認。1回 最大 約${Math.ceil(VERIFY_YEN_PER_CALL * 2 * BEST_COUNT)}円`
+                ? `JAN が完全に一致したものは AI なし。ほかは安い Haiku が1件1回確認。1回の調査で最大 約${Math.ceil(VERIFY_YEN_PER_CALL * BEST_COUNT)}円`
                 : "Anthropic の API キー未設定"
             }
             checked={aiVerify && configured.anthropic}
@@ -548,8 +548,7 @@ function AiNote({ item }: { item: BestsellerItem }) {
   const ai = item.ai;
   if (!ai) return <span className="text-[10px] text-muted-foreground">AI 未確認（ルールの一致だけ）</span>;
   if (ai.verdict === "same") {
-    const label =
-      ai.checks === 0 ? "JAN が完全に一致（AI なし）" : ai.checks === 1 ? "AI（調査員）が同じ商品と確認" : "AI 2人とも同じ商品と確認";
+    const label = ai.checks === 0 ? "JAN が完全に一致（AI なし）" : "AI が同じ商品と確認";
     return (
       <span className="inline-flex items-center gap-0.5 text-[10px] text-positive" title={ai.reason}>
         <ShieldCheck className="size-3 shrink-0" />

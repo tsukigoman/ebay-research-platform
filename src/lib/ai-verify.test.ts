@@ -27,29 +27,26 @@ const base = {
   offers: [{ title: "Switch 2 SSD", priceJpy: 18280, shop: "x", condition: "new" as const, platform: "yahoo" as const }],
 };
 
-describe("verifySources（料金を抑えた二重チェック）", () => {
+describe("verifySources（AI のチェック）", () => {
   beforeEach(() => {
     create.mockClear();
     answers.length = 0;
   });
-  it("調査員が「別の商品」なら検証役は呼ばない（AI 1回）", async () => {
+  it("1件につき AI は1回だけ", async () => {
+    answers.push(ans("same", [0]));
+    const r = await verifySources(base);
+    expect(r.verdict).toBe("same");
+    expect(r.sameIndices).toEqual([0]);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+  it("別の商品と判定したら同じ候補は空", async () => {
     answers.push(ans("different", []));
     const r = await verifySources(base);
     expect(r.verdict).toBe("different");
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(r.sameIndices).toEqual([]);
   });
-  it("出品OKになりそうにないときは検証役を省く", async () => {
-    answers.push(ans("same", [0]));
-    const r = await verifySources({ ...base, audit: () => false });
-    expect(r.verdict).toBe("same");
-    expect(r.reviews).toHaveLength(1);
-    expect(create).toHaveBeenCalledTimes(1);
-  });
-  it("出品OKになりそうなら検証役も確認し、検証役が別と言えば別の商品", async () => {
-    answers.push(ans("same", [0]), ans("different", []));
-    const r = await verifySources({ ...base, audit: () => true });
-    expect(create).toHaveBeenCalledTimes(2);
-    expect(r.verdict).toBe("different");
-    expect(r.reviews?.map((x) => x.role)).toEqual(["investigator", "auditor"]);
+  it("「同じ」でも候補番号がなければ判断できない扱い", async () => {
+    answers.push(ans("same", [7]));
+    expect((await verifySources(base)).verdict).toBe("unsure");
   });
 });

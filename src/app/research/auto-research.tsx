@@ -299,8 +299,8 @@ export function AutoResearch({
                 <p className="font-semibold">AI 二重チェックをオンにすると料金がかかります</p>
                 <p className="mt-1 text-xs leading-relaxed">
                   リサーチ1回につき最大20件を AI（Claude Haiku・安いモデル）が確認します。JAN で一致した商品には使いません。
-                  1人目（調査員）が「同じ」と言い、利益の目標を満たしそうな商品は、2人目（検証役）も別に確認し、2人とも「同じ」と言った出品だけで価格を出します。
-                  料金は1回あたり約{VERIFY_YEN_PER_CALL}円、1回のリサーチで最大 約{Math.ceil(VERIFY_YEN_PER_CALL * 2 * 20)}
+                  AI が「同じ商品」と言った出品だけで価格を出します。
+                  料金は1件あたり約{VERIFY_YEN_PER_CALL}円、1回のリサーチで最大 約{Math.ceil(VERIFY_YEN_PER_CALL * 20)}
                   円です（為替や商品名の長さで変わります）。Anthropic に登録したお支払い方法に請求されます。
                 </p>
                 <div className="mt-3 flex gap-2">
@@ -1091,7 +1091,7 @@ function OfferRow({
 }
 
 function AiBadge({ v }: { v: AiVerdict }) {
-  if (v.verdict === "same") return <Badge tone="positive">AI 2人：同じ商品</Badge>;
+  if (v.verdict === "same") return <Badge tone="positive">AI：同じ商品</Badge>;
   if (v.verdict === "different") return <Badge tone="negative">AI：別商品の可能性</Badge>;
   if (v.verdict === "error") return <Badge tone="warning">AI：チェック失敗</Badge>;
   return <Badge tone="warning">AI：判断できず</Badge>;

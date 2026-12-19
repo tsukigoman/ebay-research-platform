@@ -11,7 +11,6 @@ import { getEbayItem, getEbayToken, searchEbay, type EbayItemSales, type EbayLis
 import { hasExcludedWord, matchesAllWords, searchRakuten, searchYahoo, type JapanOffer } from "./integrations/japan";
 import { titleHasModel } from "./matching";
 import { MAX_CANDIDATES, VERIFY_MODEL, verifySources } from "./ai-verify";
-import { LISTING_LINE } from "./buy-score";
 import { calculateProfit } from "./profit";
 import { FALLBACK_MIN_PRICE_JPY, looksDamaged } from "./research";
 import { getStoreShippingMap, lookupStoreShipping } from "./store-shipping";
@@ -25,7 +24,6 @@ import {
   sortSources,
   condFrom,
   rankBestsellers,
-  scoreBestseller,
   usableGtin,
   usableModel,
   type BestsellerItem,
@@ -40,7 +38,7 @@ export type BestsellerInput = {
   useYahoo: boolean;
   /** JAN・型番がない商品は、AI（Claude Haiku）に日本語の検索語を作らせる */
   aiKeywords: boolean;
-  /** 見つけた仕入れ先が本当に同じ商品かを、2人の AI（調査員と検証役）が確かめてから出す */
+  /** 見つけた仕入れ先が本当に同じ商品かを、AI が確かめてから出す */
   aiVerify: boolean;
 };
 
@@ -292,9 +290,9 @@ export async function runBestsellers(input: BestsellerInput): Promise<Bestseller
   );
   if (platformErrors) errors.push(`国内の検索が ${platformErrors} 回失敗しました（API キーや回数制限を確認してください）`);
 
-  // ---- 4.5 AI の二重チェック（料金を抑えるため、必要なものだけ） ----
+  // ---- 4.5 AI のチェック（料金を抑えるため、必要なものだけ） ----
   // - JAN コードが完全に一致した仕入れ先があれば AI は使わない
-  // - それ以外は Haiku の調査員が判定し、「同じ」で出品OK（70点以上）になりそうなときだけ検証役も確かめる
+  // - それ以外は Haiku が1件1回で判定する
   // - 同じ商品と言えなかった候補は仕入れ先にしない（点数をつけない）
   const fee = bundle.feeProfiles.find((f) => f.id === settings.defaultFeeProfileId) ?? bundle.feeProfiles[0];
   const svc = bundle.shippingServices.find((s) => s.id === settings.defaultShippingServiceId) ?? bundle.shippingServices[0];
@@ -331,10 +329,9 @@ export async function runBestsellers(input: BestsellerInput): Promise<Bestseller
       } else targets.push(b);
     }
     if (targets.length && !c.anthropicApiKey)
-      errors.push("AI の二重チェックには Anthropic の API キーが必要です（設定画面の「AI 調査員」）");
+      errors.push("AI のチェックには Anthropic の API キーが必要です（設定画面の「AI 調査員」）");
     else if (targets.length) {
       let failed: string | null = null;
-      let calls = 0;
       await inBatches(targets, 4, async (b) => {
         const pairs = found.get(b)!.slice(0, MAX_CANDIDATES);
         const pick = (idx: number[]) => cheapestSource(idx.map((k) => pairs[k]?.source).filter((x): x is BestsellerSource => !!x));
@@ -351,13 +348,8 @@ export async function runBestsellers(input: BestsellerInput): Promise<Bestseller
           },
           offers: pairs.map((p) => p.offer),
           fxRate: settings.fxRate,
-          // 調査員の選んだ仕入れ先で出品OK（70点以上）になりそうなときだけ、検証役も呼ぶ
-          audit: (idx) =>
-            scoreBestseller({ ...withProfit(b, pick(idx)), ai: { verdict: "same", reason: "" } }, settings).points >= LISTING_LINE,
         });
-        const checks = v.reviews?.length ?? 0;
-        calls += checks;
-        b.ai = { verdict: v.verdict, reason: v.reason, checks };
+        b.ai = { verdict: v.verdict, reason: v.reason, checks: 1 };
         if (v.verdict === "error") {
           failed ??= v.reason;
           return; // AI が使えなかったときはルールの結果のまま（画面に「未確認」と出す）
@@ -372,7 +364,7 @@ export async function runBestsellers(input: BestsellerInput): Promise<Bestseller
         }
       });
       base.aiChecked = targets.length;
-      base.aiCalls = calls;
+      base.aiCalls = targets.length;
       if (failed) errors.push(failed);
     }
   }

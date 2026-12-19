@@ -5,7 +5,7 @@
  * 2. 出品の詳細（getItem）で「その出品でこれまでに売れた数」と「出品日」を取り、ひと月あたりの販売ペースを出す
  * 3. 販売ペースの速い順に、全ジャンル合わせて上位20件を選ぶ
  * 4. JAN・型番（なければ AI が作った日本語の検索語）で楽天・Yahoo! の仕入れ値を探し、純利益と仕入れ判断（100点満点）を出す
- * 5. AI の二重チェック（JAN 完全一致は不要・出品OKになりそうなものだけ2人目も確認）で、別の商品の取り違えを防ぐ
+ * 5. AI のチェック（JAN 完全一致なら不要）で、別の商品の取り違えを防ぐ
  * eBay の画面を自動で読み取る（スクレイピング）のは規約違反なので行わない。
  */
 import { buyScore, type BuyScore, type Cond } from "./buy-score";
@@ -79,11 +79,11 @@ export type BestsellerItem = {
   matchMethod: "jan" | "model" | "ai" | "none";
   matchConfidence: MatchConfidence;
   source: BestsellerSource | null;
-  /** 2人の AI（調査員と検証役）の判定。AI でチェックしていなければ null（古い保存データにはない） */
+  /** AI の判定。AI でチェックしていなければ null（古い保存データにはない） */
   ai?: {
     verdict: "same" | "different" | "unsure" | "error";
     reason: string;
-    /** 確かめた AI の人数（0 = JAN 完全一致で AI なし、1 = 調査員だけ、2 = 調査員と検証役） */
+    /** AI を使った回数（0 = JAN 完全一致で AI なし、1 = AI で確認） */
     checks?: number;
   } | null;
   /** AI が「同じ商品とは言えない」とした、いちばん安い候補（参考に画面に出す） */

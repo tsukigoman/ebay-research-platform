@@ -784,7 +784,7 @@ function PipelineSettings({ settings }: { settings: AppSettings }) {
             name="pipelineAiVerify"
             defaultChecked={settings.pipelineAiVerify}
             label="同じ商品かの確認に AI を使う（有料）"
-            hint={`JAN コードで一致しない商品を AI（Claude Haiku）が確認します。「同じ」と判定したら2人目の検証役も確認。1件 約${VERIFY_YEN_PER_CALL}〜${VERIFY_YEN_PER_CALL * 2}円。同じ商品を2回は聞きません`}
+            hint={`JAN コードで一致しない商品を AI（Claude Haiku）が確認します。1件 約${VERIFY_YEN_PER_CALL}円。同じ商品を2回は聞きません`}
           />
           <Field label="1回に AI で確認する上限（件）" hint="料金の上限の目安。超えた分は次の回に回します">
             <Input name="pipelineAiLimit" type="number" min={0} max={100} defaultValue={settings.pipelineAiLimit} />

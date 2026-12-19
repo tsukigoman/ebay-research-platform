@@ -383,14 +383,13 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
 
   let rows = sortRows(kept.map((o) => buildRow(o, matches.get(o) ?? keywordMatch())));
 
-  // ---- AI 調査員の二重チェック（Anthropic の API キーがあるときだけ） ----
+  // ---- AI 調査員のチェック（Anthropic の API キーがあるときだけ） ----
   let aiChecked = 0;
   const aiReady = !!c.anthropicApiKey;
   if (input.aiVerify && !aiReady)
-    errors.push("AI の二重チェックには Anthropic の API キーが必要です（設定画面の「AI 調査員」）");
+    errors.push("AI のチェックには Anthropic の API キーが必要です（設定画面の「AI 調査員」）");
   if (input.aiVerify && aiReady) {
-    // 料金を抑えるため：JAN で一致したものは AI を使わない。判定は安い Haiku。
-    // 検証役（2人目）は、調査員の選んだ出品で利益の目標を満たしそうなときだけ呼ぶ
+    // 料金を抑えるため：JAN で一致したものは AI を使わない。判定は安い Haiku で1件1回
     const sameMatch = (r: ResearchRow, idx: number[]): EbayMatch => {
       const same = idx.map((k) => r.match.listings[k]).filter(Boolean);
       const m = marketFrom(same, settings.ebayPriceBasis);
@@ -410,10 +409,6 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
             jp: { title: r.title, priceJpy: r.priceJpy, condition: r.condition, shop: r.shop, jan: r.jan },
             listings: r.match.listings,
             fxRate: settings.fxRate,
-            audit: (idx) => {
-              const res = buildRow(r, sameMatch(r, idx)).result;
-              return (res.profitJpy ?? -Infinity) >= settings.targetMinProfit && (res.marginPct ?? -Infinity) >= settings.targetMinMargin;
-            },
           }),
         ),
       );
