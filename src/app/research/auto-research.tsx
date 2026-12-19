@@ -391,6 +391,7 @@ export function AutoResearch({
               </p>
             </div>
             <span className="flex flex-col items-end gap-1 text-right text-xs text-muted-foreground">
+              <span className="text-[11px]">仕入れ判断の目安：<span className="font-medium text-positive">70点以上で出品OK</span>・80点以上は今すぐ出品</span>
               <span className="inline-flex overflow-hidden rounded-md border text-[11px]">
                 {(["profit", "score"] as const).map((k) => (
                   <button

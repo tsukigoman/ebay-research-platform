@@ -52,10 +52,11 @@ describe("buyScore", () => {
     expect(Math.abs(est - at600.profitJpy!)).toBeLessThan(150);
   });
 
-  it("caps at 7 when the sales history is unknown", () => {
+  it("caps at 69 points when the sales history is unknown", () => {
     const s = buyScore(base());
     expect(s.score).toBeLessThanOrEqual(7);
-    expect(s.points).toBeLessThanOrEqual(70);
+    expect(s.points).toBeLessThanOrEqual(69);
+    expect(s.label).not.toBe("出品OK");
     expect(s.caps.join()).toContain("売れ行き");
   });
 
@@ -65,6 +66,7 @@ describe("buyScore", () => {
     );
     expect(s.score).toBeGreaterThanOrEqual(9);
     expect(s.points).toBeGreaterThanOrEqual(85);
+    expect(s.label).toBe("今すぐ出品");
     expect(s.points).toBeLessThanOrEqual(100);
   });
 

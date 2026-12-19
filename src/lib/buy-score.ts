@@ -77,25 +77,21 @@ export type BuyScore = {
   perMonth: number | null;
 };
 
-export const SCORE_LABEL: Record<number, string> = {
-  10: "強くおすすめ",
-  9: "強くおすすめ",
-  8: "おすすめ",
-  7: "おすすめ",
-  6: "条件しだい",
-  5: "条件しだい",
-  4: "見送り寄り",
-  3: "見送り寄り",
-  2: "見送り",
-  1: "見送り",
-};
+/**
+ * 出品の目安（点数の区切り）。70点以上が「出品してよい」ライン。
+ * 売れ行きを入れていない商品は最大 69 点なので、出品OK にするには売れた実績の入力が必要。
+ */
+export const SCORE_GUIDE: { min: number; label: string; tone: BuyScore["tone"]; note: string }[] = [
+  { min: 80, label: "今すぐ出品", tone: "positive", note: "利益も売れ行きも十分。出品して、売れたらすぐ発注" },
+  { min: 70, label: "出品OK", tone: "positive", note: "出品してよい目安。仕入れ先の価格・在庫を確かめて出品" },
+  { min: 60, label: "条件しだい", tone: "accent", note: "売れ行きを入れる・販売価格を見直す・1点だけ試す" },
+  { min: 40, label: "見送り寄り", tone: "warning", note: "利益か売れ行きが足りない。値下がり・競合増で赤字になりやすい" },
+  { min: 0, label: "見送り", tone: "negative", note: "出品しない" },
+];
+export const LISTING_LINE = 70;
 
-export function scoreTone(score: number | null): BuyScore["tone"] {
-  if (score === null) return "muted";
-  if (score >= 8) return "positive";
-  if (score >= 6) return "accent";
-  if (score >= 4) return "warning";
-  return "negative";
+export function guideFor(points: number) {
+  return SCORE_GUIDE.find((g) => points >= g.min) ?? SCORE_GUIDE.at(-1)!;
 }
 
 /** 折れ線で点数をつける（x が小さい順の [x, 点] の並び） */
@@ -200,7 +196,7 @@ export function buyScore(i: BuyScoreInput): BuyScore {
   let salesPts: number;
   if (perMonth === null) {
     salesPts = 10;
-    cap(7, "過去の売れ行きが分からないため、最大 70 点までにしています（Product Research の数字を入れると正しく判定します）", true);
+    cap(6.9, "過去の売れ行きが分からないため、最大 69 点（出品OK の 70 点の手前）までにしています（Product Research の数字を入れると正しく判定します）", true);
   } else {
     salesPts = curve(perMonth, [[0, 0], [0.2, 4], [0.5, 9], [1, 15], [3, 24], [6, 30]]);
     if (i.sold!.soldCount === 0) cap(2, `直近 ${i.sold!.periodDays} 日に1つも売れていません`);
@@ -282,17 +278,17 @@ export function buyScore(i: BuyScoreInput): BuyScore {
 
   const rawPoints = Math.round(parts.reduce((n, p) => n + p.points, 0));
   const maxCap = caps.length ? Math.min(...caps.map((c) => c.max)) : 10;
-  const points = Math.min(rawPoints, maxCap * 10);
+  const points = Math.min(rawPoints, Math.round(maxCap * 10));
   const score = Math.min(10, Math.max(1, Math.round(points / 10)));
   return {
     score,
-    label: SCORE_LABEL[score],
-    tone: scoreTone(score),
+    label: guideFor(points).label,
+    tone: guideFor(points).tone,
     points,
     rawPoints,
     parts: parts.map((p) => ({ ...p, points: round1(p.points) })),
     // 実際に段階を下げた理由と、ひとつで見送りになる理由だけを出す
-    caps: caps.filter((c) => c.always || c.max * 10 < rawPoints || c.max <= 2).map((c) => c.reason),
+    caps: caps.filter((c) => c.always || Math.round(c.max * 10) < rawPoints || c.max <= 2).map((c) => c.reason),
     expectedProfitJpy: profit,
     expectedMarginPct: margin,
     expectedPriceUsd,

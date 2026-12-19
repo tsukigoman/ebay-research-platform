@@ -5,7 +5,7 @@ import { Popover } from "radix-ui";
 import { Gauge, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/input";
-import type { BuyScore, SoldData } from "@/lib/buy-score";
+import { SCORE_GUIDE, guideFor, type BuyScore, type SoldData } from "@/lib/buy-score";
 import { cn, usd, yen } from "@/lib/utils";
 
 const TONE: Record<BuyScore["tone"], string> = {
@@ -55,7 +55,7 @@ export function BuyScoreBadge({ s, size = "md", className }: { s: BuyScore; size
           align="start"
           sideOffset={6}
           collisionPadding={12}
-          className="z-50 w-[360px] rounded-lg border bg-background p-4 text-xs shadow-xl outline-none"
+          className="z-50 max-h-[var(--radix-popover-content-available-height)] w-[400px] overflow-y-auto rounded-lg border bg-background p-4 text-xs shadow-xl outline-none"
         >
           <BuyScoreDetail s={s} />
           <Popover.Arrow className="fill-border" />
@@ -105,6 +105,7 @@ export function BuyScoreDetail({ s }: { s: BuyScore }) {
           ))}
         </ul>
       )}
+      <ScoreGuide points={s.score === null ? null : s.points} />
       {s.expectedProfitJpy !== null && (
         <p className="border-t pt-2 text-[11px] text-muted-foreground">
           売れたらすぐ発注する前提で、eBay 手数料・広告・国際送料・Payoneer・梱包・関税を引き、消費税の還付を足した純利益{" "}
@@ -199,5 +200,36 @@ export function SoldDataForm({
         )}
       </div>
     </form>
+  );
+}
+
+/** 何点以上なら出品するかの目安（今の点数の段に印をつける） */
+export function ScoreGuide({ points }: { points: number | null }) {
+  const now = points === null ? null : guideFor(points);
+  return (
+    <div className="flex flex-col gap-1 rounded-md bg-muted/50 p-2">
+      <div className="text-[11px] font-medium">出品の目安：70点以上で出品OK</div>
+      <ul className="grid gap-0.5">
+        {SCORE_GUIDE.map((g, i) => {
+          const max = i === 0 ? 100 : SCORE_GUIDE[i - 1].min - 1;
+          return (
+            <li
+              key={g.min}
+              className={cn(
+                "flex items-baseline gap-2 rounded px-1 text-[11px]",
+                now === g ? "bg-background font-semibold shadow-sm" : "text-muted-foreground",
+              )}
+            >
+              <span className={cn("size-2 shrink-0 self-center rounded-full", BAR[g.tone])} />
+              <span className="w-14 shrink-0 font-mono tabular-nums">
+                {g.min}〜{max}
+              </span>
+              <span className="w-16 shrink-0">{g.label}</span>
+              <span className="font-normal">{g.note}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
