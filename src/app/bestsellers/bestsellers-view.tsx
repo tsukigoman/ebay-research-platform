@@ -52,7 +52,8 @@ export function BestsellersView({
   const [condition, setCondition] = useState<"new" | "used" | "any">(initial?.condition ?? "new");
   const [useRakuten, setUseRakuten] = useState(configured.rakuten);
   const [useYahoo, setUseYahoo] = useState(configured.yahoo);
-  const [aiKeywords, setAiKeywords] = useState(configured.anthropic);
+  // AI は有料なので初期設定はオフ
+  const [aiKeywords, setAiKeywords] = useState(false);
   // AI のチェックは有料なので初期設定はオフ（無料のルールのチェックはいつも行う）
   const [aiVerify, setAiVerify] = useState(false);
   const [tab, setTab] = useState("all");
@@ -236,7 +237,7 @@ export function BestsellersView({
             {pending ? "調べています…（1〜3分）" : "売れ筋ベスト20を調べる"}
           </Button>
           <p className="text-xs text-muted-foreground">
-            日本から発送している出品を、出品してから売れた数で「ひと月あたり何個売れているか」を出して上位20件を選びます。1点ものの出品は
+            日本から発送している出品を、出品してから売れた数で「ひと月あたり何個売れているか」を出し、売れるペースの速い順に国内の仕入れ先を探して、仕入れ先が見つかった商品だけで20件そろえます（最大60件まで調べます）。1点ものの出品は
             eBay が売れた数を返さないため入りません。
           </p>
         </div>
@@ -246,7 +247,12 @@ export function BestsellersView({
         <>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <span>最終調査 {dateTime(run.ranAt)}</span>
-            <span>売れた数が分かった出品 {run.checked} 件から上位 {run.items.length} 件</span>
+            <span>
+              売れた数が分かった出品 {run.checked} 件
+              {run.examined !== undefined
+                ? `のうち上位 ${run.examined} 件を調べ、仕入れ先が見つかった ${run.items.length} 件`
+                : `から上位 ${run.items.length} 件`}
+            </span>
             {run.aiChecked !== undefined && (
               <span>
                 AI で確認 {run.aiChecked} 件{run.aiCalls !== undefined && `（AI を ${run.aiCalls} 回使用・約${Math.ceil(run.aiCalls * VERIFY_YEN_PER_CALL)}円）`}
