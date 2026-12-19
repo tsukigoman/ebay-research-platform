@@ -33,7 +33,7 @@ export default function BestsellersPage() {
   return (
     <>
       <PageHeader
-        title="売れ筋ベスト50（日本発）"
+        title="売れ筋ベスト20（日本発）"
         description="日本から eBay に出品されてよく売れている商品を、ジャンル別に並べて仕入れ判断（100点満点）をつけます"
       />
       <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">読み込み中…</div>}>

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
-import { Check, ExternalLink, Flame, Loader2, Save, Search, TriangleAlert } from "lucide-react";
+import { Check, ExternalLink, Flame, Loader2, Save, Search, ShieldCheck, ShieldX, TriangleAlert } from "lucide-react";
 import { runBestsellerResearch, saveResearchItem } from "@/app/actions";
 import { BuyScoreBadge } from "@/components/buy-score";
 import { Badge } from "@/components/ui/badge";
@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { GENRES, GENRE_LABEL, scoreBestseller, type BestsellerItem, type BestsellerRun } from "@/lib/bestseller-rules";
+import { BEST_COUNT, GENRES, GENRE_LABEL, scoreBestseller, type BestsellerItem, type BestsellerRun } from "@/lib/bestseller-rules";
+import { VERIFY_YEN_PER_CALL } from "@/lib/ai-models";
 import { LISTING_LINE } from "@/lib/buy-score";
 import { calculateProfit, type FeeProfile, type ShippingTier } from "@/lib/profit";
 import type { AppSettings } from "@/lib/types";
@@ -52,6 +53,8 @@ export function BestsellersView({
   const [useRakuten, setUseRakuten] = useState(configured.rakuten);
   const [useYahoo, setUseYahoo] = useState(configured.yahoo);
   const [aiKeywords, setAiKeywords] = useState(configured.anthropic);
+  // AI のチェックは有料なので初期設定はオフ（無料のルールのチェックはいつも行う）
+  const [aiVerify, setAiVerify] = useState(false);
   const [tab, setTab] = useState("all");
   const [sortBy, setSortBy] = useState<SortKey>("score");
   const [onlyOk, setOnlyOk] = useState(false);
@@ -92,6 +95,8 @@ export function BestsellersView({
         inStock: true,
       },
       matchConfidence: i.matchConfidence === "none" ? "mid" : i.matchConfidence,
+      // 自分で仕入れ値を入れたときは、AI の判定ではなく自分の確認を優先する
+      ai: null,
       profitJpy: r.profitJpy,
       marginPct: r.marginPct,
       revenueJpy: r.revenueJpy,
@@ -129,7 +134,9 @@ export function BestsellersView({
 
   const go = () =>
     start(async () => {
-      const r = await runBestsellerResearch({ genres, condition, useRakuten, useYahoo, aiKeywords: aiKeywords && configured.anthropic });
+      const r = await runBestsellerResearch({ genres, condition, useRakuten, useYahoo, aiKeywords: aiKeywords && configured.anthropic,
+        aiVerify: aiVerify && configured.anthropic,
+      });
       setRun(r);
       setManual({});
       setTab("all");
@@ -212,14 +219,24 @@ export function BestsellersView({
             checked={aiKeywords && configured.anthropic}
             onCheckedChange={setAiKeywords}
           />
+          <Switch
+            label="AI で同じ商品か確かめる"
+            hint={
+              configured.anthropic
+                ? `有料・初期はオフ。付属品や安すぎる候補は無料のルールで外します。オンにすると、70点以上になりそうな商品だけ Haiku が確認（JAN 完全一致は除く）。1回の調査で最大 約${Math.ceil(VERIFY_YEN_PER_CALL * BEST_COUNT)}円`
+                : "Anthropic の API キー未設定"
+            }
+            checked={aiVerify && configured.anthropic}
+            onCheckedChange={setAiVerify}
+          />
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Button onClick={go} disabled={pending || !configured.ebay || !genres.length}>
             {pending ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
-            {pending ? "調べています…（1〜3分）" : "売れ筋ベスト50を調べる"}
+            {pending ? "調べています…（1〜3分）" : "売れ筋ベスト20を調べる"}
           </Button>
           <p className="text-xs text-muted-foreground">
-            日本から発送している出品を、出品してから売れた数で「ひと月あたり何個売れているか」を出して上位50件を選びます。1点ものの出品は
+            日本から発送している出品を、出品してから売れた数で「ひと月あたり何個売れているか」を出して上位20件を選びます。1点ものの出品は
             eBay が売れた数を返さないため入りません。
           </p>
         </div>
@@ -230,6 +247,11 @@ export function BestsellersView({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <span>最終調査 {dateTime(run.ranAt)}</span>
             <span>売れた数が分かった出品 {run.checked} 件から上位 {run.items.length} 件</span>
+            {run.aiChecked !== undefined && (
+              <span>
+                AI で確認 {run.aiChecked} 件{run.aiCalls !== undefined && `（AI を ${run.aiCalls} 回使用・約${Math.ceil(run.aiCalls * VERIFY_YEN_PER_CALL)}円）`}
+              </span>
+            )}
             <span>
               出品OK（{LISTING_LINE}点以上） <span className="font-semibold text-positive">{okCount} 件</span>
             </span>
@@ -357,7 +379,7 @@ function BestsellerRow({
         sold30d: Math.round(i.perMonth),
         sold90d: Math.round(i.perMonth * 3),
         weightG,
-        memo: `売れ筋ベスト50（${GENRE_LABEL[i.genre] ?? i.genre}）から保存。eBay の出品で ${i.listedDays} 日に ${i.soldQuantity} 個売れた`,
+        memo: `売れ筋ベスト20（${GENRE_LABEL[i.genre] ?? i.genre}）から保存。eBay の出品で ${i.listedDays} 日に ${i.soldQuantity} 個売れた`,
         jan: i.gtin,
         ebayQuery: i.jpQuery,
         matchMethod: i.matchMethod === "jan" ? "jan" : i.matchMethod === "model" ? "model" : "keyword",
@@ -452,6 +474,38 @@ function BestsellerRow({
                     <span className="truncate">{s.shop ?? s.title}</span>
                   </a>
                 )}
+                {!manual && <AiNote item={i} />}
+              </>
+            ) : i.rejectedSource ? (
+              <>
+                <span className="inline-flex items-center gap-1 font-medium text-negative">
+                  <ShieldX className="size-3.5 shrink-0" />
+                  {i.ai?.checks === 0
+                    ? "自動チェックで別の商品の可能性"
+                    : i.ai?.verdict === "different"
+                      ? "AI のチェックで別の商品"
+                      : "AI で同じ商品と確認できず"}
+                </span>
+                <span className="text-[10px] text-muted-foreground">
+                  国内の候補 {yen(i.rejectedSource.priceJpy + i.rejectedSource.shippingJpy)} は仕入れ先にしていません
+                </span>
+                {i.rejectedSource.url && (
+                  <a
+                    href={i.rejectedSource.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-0.5 truncate text-muted-foreground hover:underline"
+                    title={i.rejectedSource.title}
+                  >
+                    <ExternalLink className="size-3 shrink-0" />
+                    <span className="truncate">{i.rejectedSource.title}</span>
+                  </a>
+                )}
+                {i.ai?.reason && (
+                  <span className="line-clamp-3 text-[10px] text-muted-foreground" title={i.ai.reason}>
+                    {i.ai.reason}
+                  </span>
+                )}
               </>
             ) : (
               <span className="text-muted-foreground">
@@ -491,5 +545,26 @@ function BestsellerRow({
         {saved && saved !== "保存しました" && <span className="text-[10px] text-negative">{saved}</span>}
       </div>
     </li>
+  );
+}
+
+/** 仕入れ先が見つかった商品の、AI のチェック結果 */
+function AiNote({ item }: { item: BestsellerItem }) {
+  const ai = item.ai;
+  if (!ai) return <span className="text-[10px] text-muted-foreground">ルールで確認（AI は未使用）</span>;
+  if (ai.verdict === "same") {
+    const label = ai.checks === 0 ? "JAN が完全に一致（AI なし）" : "AI が同じ商品と確認";
+    return (
+      <span className="inline-flex items-center gap-0.5 text-[10px] text-positive" title={ai.reason}>
+        <ShieldCheck className="size-3 shrink-0" />
+        {label}
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-0.5 text-[10px] text-warning" title={ai.reason}>
+      <TriangleAlert className="size-3 shrink-0" />
+      AI で確認できませんでした（{ai.reason}）
+    </span>
   );
 }

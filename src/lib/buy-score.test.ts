@@ -115,3 +115,12 @@ describe("buyScore", () => {
     expect(monthlyPace({ periodDays: 0, soldCount: 9 })).toBeNull();
   });
 });
+
+describe("ルールで別の商品の可能性があるとき", () => {
+  it("点数に上限がかかり、出品OKにならない", () => {
+    const ok = buyScore(base());
+    const bad = buyScore(base({ mismatch: "国内の商品は「SSD」（付属品・周辺機器）のようですが、eBay は本体の出品です" }));
+    expect(bad.points).toBeLessThan(ok.points);
+    expect(bad.points).toBeLessThan(70);
+  });
+});

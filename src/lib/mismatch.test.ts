@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import { accessoryMismatch, ruleMismatch, tooCheap } from "./mismatch";
+
+describe("accessoryMismatch（付属品・周辺機器の取り違え）", () => {
+  it("本体の出品に SSD は別の商品", () => {
+    expect(
+      accessoryMismatch("Nintendo Switch 2 対応 SSD 1TB 拡張ストレージ", ["Nintendo Switch 2 Zelda 40th Anniversary Console No Game"]),
+    ).toContain("SSD");
+  });
+  it("eBay 側も付属品なら問題なし", () => {
+    expect(accessoryMismatch("Switch 2 専用 保護フィルム", ["Nintendo Switch 2 Screen Protector Film Japan"])).toBeNull();
+  });
+  it("「ケース付き」は本体に付いてくるものなので問題なし", () => {
+    expect(accessoryMismatch("SUZUKI オムニコード OM-108 キャリングケース付き", ["Suzuki Omnichord OM-108"])).toBeNull();
+  });
+  it("普通の商品は問題なし", () => {
+    expect(accessoryMismatch("カシオ G-SHOCK GA-2100SSH-4AJR", ["CASIO G-SHOCK GA-2100SSH-4AJR"])).toBeNull();
+  });
+});
+
+describe("tooCheap（価格が安すぎる）", () => {
+  it("eBay の 30% 未満は要注意", () => {
+    // $499.99 × 150円 = 75,000円 に対して 18,280円（24%）
+    expect(tooCheap(18280, 499.99, 150)).toContain("24%");
+  });
+  it("30% 以上なら問題なし", () => {
+    expect(tooCheap(77799, 779.99, 150)).toBeNull();
+  });
+  it("eBay の価格が分からなければ判定しない", () => {
+    expect(tooCheap(1000, null, 150)).toBeNull();
+  });
+});
+
+describe("ruleMismatch", () => {
+  it("どちらかに当たれば理由を返す", () => {
+    expect(ruleMismatch({ jpTitle: "ポケモンカード BOX", costJpy: 3000, ebayTitles: ["Pokemon Box"], ebayUsd: 100, fxRate: 150 })).toContain("20%");
+    expect(ruleMismatch({ jpTitle: "ポケモンカード BOX", costJpy: 9000, ebayTitles: ["Pokemon Box"], ebayUsd: 100, fxRate: 150 })).toBeNull();
+  });
+});

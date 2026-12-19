@@ -27,7 +27,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { fxReviewStatus, type AppSettings, type SettingsBundle, type ShippingServiceRow } from "@/lib/types";
 import { FxReviewBanner } from "@/components/fx-review-banner";
-import { AI_MODELS } from "@/lib/ai-models";
+import { AI_MODELS, VERIFY_YEN_PER_CALL } from "@/lib/ai-models";
 import { deleteStoreShipping } from "@/app/actions";
 
 type StoreShippingRow = { platform: string; shop: string; shippingJpy: number; updatedAt: string };
@@ -458,8 +458,8 @@ function ResearchDefaults({ settings }: { settings: AppSettings }) {
             <Input name="excludeWords" defaultValue={settings.excludeWords} />
           </Field>
           <Field
-            label="AI 調査員のモデル"
-            hint="二重チェックに使う Claude のモデル。正確さと料金のバランスで選んでください（1回のリサーチで最大20件チェック）"
+            label="英語の出品文に使う AI のモデル"
+            hint="出品文づくりに使う Claude のモデル。同じ商品かの二重チェックは、料金を抑えるため安い Haiku を使います"
           >
             <Select name="aiVerifyModel" defaultValue={settings.aiVerifyModel}>
               {AI_MODELS.map((m) => (
@@ -747,7 +747,6 @@ function PipelineSettings({ settings }: { settings: AppSettings }) {
   const [pending, start] = useTransition();
   const [saved, flash] = useSaved();
   const [error, setError] = useState<string | null>(null);
-  const model = AI_MODELS.find((m) => m.id === settings.aiVerifyModel) ?? AI_MODELS[0];
   return (
     <form
       id="pipeline"
@@ -785,7 +784,7 @@ function PipelineSettings({ settings }: { settings: AppSettings }) {
             name="pipelineAiVerify"
             defaultChecked={settings.pipelineAiVerify}
             label="同じ商品かの確認に AI を使う（有料）"
-            hint={`JAN コードで一致しない商品を AI 調査員が確認します。1件 約${model.yenPerCheck}円（${model.label.split("（")[0]}）。同じ商品を2回は聞きません`}
+            hint={`JAN コードで一致しない商品を AI（Claude Haiku）が確認します。1件 約${VERIFY_YEN_PER_CALL}円。同じ商品を2回は聞きません`}
           />
           <Field label="1回に AI で確認する上限（件）" hint="料金の上限の目安。超えた分は次の回に回します">
             <Input name="pipelineAiLimit" type="number" min={0} max={100} defaultValue={settings.pipelineAiLimit} />

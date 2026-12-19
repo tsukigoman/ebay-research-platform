@@ -378,7 +378,7 @@ export async function runKeywordResearch(input: import("@/lib/research").Researc
   return runResearch(input);
 }
 
-/** 日本発の売れ筋ベスト50を調べる（eBay・楽天・Yahoo! の公式 API） */
+/** 日本発の売れ筋ベスト20を調べる（eBay・楽天・Yahoo! の公式 API） */
 export async function runBestsellerResearch(input: import("@/lib/bestsellers").BestsellerInput) {
   const { runBestsellers } = await import("@/lib/bestsellers");
   try {

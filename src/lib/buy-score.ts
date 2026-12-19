@@ -51,6 +51,8 @@ export type BuyScoreInput = {
   aiVerdict?: "same" | "different" | "unsure" | "error" | null;
   /** 数量違い（10パック⇔BOX など）の疑い */
   quantityMismatch?: boolean;
+  /** ルールで見つけた「別の商品かも」の理由（付属品・安すぎるなど） */
+  mismatch?: string | null;
   targetMinProfit: number;
   targetMinMargin: number;
 };
@@ -260,6 +262,7 @@ export function buyScore(i: BuyScoreInput): BuyScore {
     risks.push("AI が同じ商品か判断できなかった");
   }
   if (i.aiVerdict === "different") cap(2, "AI が「別の商品」と判定しています");
+  if (i.mismatch) cap(2, i.mismatch);
   if (i.quantityMismatch) {
     riskPts -= 6;
     cap(4, "数量・セット内容が eBay の出品と違う可能性があります");
