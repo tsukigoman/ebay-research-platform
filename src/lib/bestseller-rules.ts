@@ -78,6 +78,10 @@ export type BestsellerItem = {
   matchMethod: "jan" | "model" | "ai" | "none";
   matchConfidence: MatchConfidence;
   source: BestsellerSource | null;
+  /** 2人の AI（調査員と検証役）の判定。AI でチェックしていなければ null（古い保存データにはない） */
+  ai?: { verdict: "same" | "different" | "unsure" | "error"; reason: string } | null;
+  /** AI が「同じ商品とは言えない」とした、いちばん安い候補（参考に画面に出す） */
+  rejectedSource?: BestsellerSource | null;
   /** 同じ商品（JAN・型番）の eBay の出品数（分からなければ null） */
   competitorCount: number | null;
   /** 利益計算の結果（仕入れ先が見つからなければ null） */
@@ -96,6 +100,8 @@ export type BestsellerRun = {
   checked: number;
   errors: string[];
   weightG: number;
+  /** AI の二重チェックをした件数（古い保存データにはない） */
+  aiChecked?: number;
 };
 
 /** eBay の商品状態の文字から新品・中古 */
@@ -110,11 +116,19 @@ export function usableGtin(v: string | null | undefined): string | null {
   return /^\d{8,14}$/.test(d) ? d : null;
 }
 
-/** 型番として国内検索に使えるか（英字と数字の両方を含み、4文字以上） */
+/**
+ * 型番として国内検索に使えるか（英字と数字の両方を含み、4文字以上）。
+ * 「Nintendo Switch 2」「PlayStation 5」のような商品名・シリーズ名は、本体・ソフト・周辺機器が
+ * すべて当たってしまうので型番として使わない（普通の英単語が入っているものは除く）
+ */
 export function usableModel(v: string | null | undefined): string | null {
   if (!v) return null;
   const t = v.trim();
-  return t.length >= 4 && t.length <= 30 && /[A-Za-z]/.test(t) && /\d/.test(t) ? t : null;
+  if (!(t.length >= 4 && t.length <= 30 && /[A-Za-z]/.test(t) && /\d/.test(t))) return null;
+  const words = t.split(/\s+/);
+  if (words.length > 2) return null;
+  if (words.length === 2 && words.some((w) => /^[A-Za-z]{4,}$/.test(w))) return null;
+  return t;
 }
 
 /** タイトルを比べて、ほぼ同じ商品の重複（同じセラーの色違いなど）をまとめるためのキー */
@@ -167,11 +181,19 @@ export function scoreBestseller(i: BestsellerItem, s: ScoreSettings): BuyScore {
       source: "api",
     },
     competitorCount: i.competitorCount,
+    aiVerdict: i.ai?.verdict ?? null,
     inStock: i.source?.inStock ?? true,
     matchConfidence: i.matchConfidence,
     targetMinProfit: s.targetMinProfit,
     targetMinMargin: s.targetMinMargin,
   });
+}
+
+/** 在庫ありの候補だけを、送料込みで安い順に */
+export function sortSources<T>(list: T[], get: (t: T) => BestsellerSource): T[] {
+  return list
+    .filter((t) => get(t).inStock && get(t).priceJpy > 0)
+    .sort((a, b) => get(a).priceJpy + get(a).shippingJpy - (get(b).priceJpy + get(b).shippingJpy));
 }
 
 /** 仕入れ先の候補から、在庫ありで送料込みがいちばん安いもの */

@@ -299,7 +299,7 @@ export function AutoResearch({
               >
                 <p className="font-semibold">AI 二重チェックをオンにすると料金がかかります</p>
                 <p className="mt-1 text-xs leading-relaxed">
-                  リサーチ1回につき最大20件を AI（{aiModel.label.split("（")[0]}）が確認します。料金は1件あたり約
+                  リサーチ1回につき最大20件を、2人の AI（調査員と検証役・{aiModel.label.split("（")[0]}）がそれぞれ確認し、2人とも「同じ」と言った出品だけで価格を出します。料金は1件あたり約
                   {aiModel.yenPerCheck}円、1回のリサーチで最大 約{Math.ceil(aiModel.yenPerCheck * 20)}
                   円です（為替や商品名の長さで変わります）。Anthropic に登録したお支払い方法に請求されます。モデルは設定画面で変えられます。
                 </p>
@@ -1091,7 +1091,7 @@ function OfferRow({
 }
 
 function AiBadge({ v }: { v: AiVerdict }) {
-  if (v.verdict === "same") return <Badge tone="positive">AI：同じ商品</Badge>;
+  if (v.verdict === "same") return <Badge tone="positive">AI 2人：同じ商品</Badge>;
   if (v.verdict === "different") return <Badge tone="negative">AI：別商品の可能性</Badge>;
   if (v.verdict === "error") return <Badge tone="warning">AI：チェック失敗</Badge>;
   return <Badge tone="warning">AI：判断できず</Badge>;

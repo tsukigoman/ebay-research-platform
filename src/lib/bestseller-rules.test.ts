@@ -90,3 +90,15 @@ describe("売れ筋ベスト50", () => {
     expect(s?.priceJpy).toBe(1500);
   });
 });
+
+describe("usableModel（商品名・シリーズ名は型番にしない）", () => {
+  it("型番は使う", () => {
+    expect(usableModel("GA-2100SSH-4AJR")).toBe("GA-2100SSH-4AJR");
+    expect(usableModel("S12A")).toBe("S12A");
+    expect(usableModel("OM-108 OM108")).toBe("OM-108 OM108");
+  });
+  it("Nintendo Switch 2 のような商品名は使わない", () => {
+    expect(usableModel("Nintendo Switch 2")).toBeNull();
+    expect(usableModel("PlayStation 5")).toBeNull();
+  });
+});

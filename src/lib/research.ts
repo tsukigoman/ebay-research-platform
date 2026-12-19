@@ -401,6 +401,7 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
             model,
             jp: { title: r.title, priceJpy: r.priceJpy, condition: r.condition, shop: r.shop, jan: r.jan },
             listings: r.match.listings,
+            fxRate: settings.fxRate,
           }),
         ),
       );

@@ -10,6 +10,7 @@ import { db, schema } from "./db";
 import { getEbayItem, getEbayToken, searchEbay, type EbayItemSales, type EbayListing } from "./integrations/ebay";
 import { hasExcludedWord, matchesAllWords, searchRakuten, searchYahoo, type JapanOffer } from "./integrations/japan";
 import { titleHasModel } from "./matching";
+import { AI_MODELS, DEFAULT_AI_MODEL, MAX_CANDIDATES, verifySources, type AiModelId } from "./ai-verify";
 import { calculateProfit } from "./profit";
 import { FALLBACK_MIN_PRICE_JPY, looksDamaged } from "./research";
 import { getStoreShippingMap, lookupStoreShipping } from "./store-shipping";
@@ -20,6 +21,7 @@ import {
   GENRES,
   GENRE_LABEL,
   cheapestSource,
+  sortSources,
   condFrom,
   rankBestsellers,
   usableGtin,
@@ -36,6 +38,8 @@ export type BestsellerInput = {
   useYahoo: boolean;
   /** JAN・型番がない商品は、AI（Claude Haiku）に日本語の検索語を作らせる */
   aiKeywords: boolean;
+  /** 見つけた仕入れ先が本当に同じ商品かを、2人の AI（調査員と検証役）が確かめてから出す */
+  aiVerify: boolean;
 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -146,6 +150,8 @@ export async function runBestsellers(input: BestsellerInput): Promise<Bestseller
       matchMethod: "none",
       matchConfidence: "none",
       source: null,
+      ai: null,
+      rejectedSource: null,
       competitorCount: null,
       profitJpy: null,
       marginPct: null,
@@ -219,6 +225,8 @@ export async function runBestsellers(input: BestsellerInput): Promise<Bestseller
     };
   };
   let platformErrors = 0;
+  /** AI で確かめる前の候補（送料込みで安い順） */
+  const found = new Map<BestsellerItem, { offer: JapanOffer; source: BestsellerSource }[]>();
   await Promise.all(
     best.map(async (b) => {
       if (!b.jpQuery) return;
@@ -275,10 +283,54 @@ export async function runBestsellers(input: BestsellerInput): Promise<Bestseller
               ? titleHasModel(o.title, q)
               : matchesAllWords(o.title, q)),
       );
-      b.source = cheapestSource(ok.map(toSource));
+      const pairs = ok.map((offer) => ({ offer, source: toSource(offer) }));
+      found.set(b, sortSources(pairs, (p) => p.source));
+      b.source = cheapestSource(pairs.map((p) => p.source));
     }),
   );
   if (platformErrors) errors.push(`国内の検索が ${platformErrors} 回失敗しました（API キーや回数制限を確認してください）`);
+
+  // ---- 4.5 AI の二重チェック：調査員と検証役の2人とも「同じ商品」と言った仕入れ先だけを使う ----
+  if (input.aiVerify) {
+    if (!c.anthropicApiKey) errors.push("AI の二重チェックには Anthropic の API キーが必要です（設定画面の「AI 調査員」）");
+    else {
+      const model = (AI_MODELS.find((m) => m.id === settings.aiVerifyModel)?.id ?? DEFAULT_AI_MODEL) as AiModelId;
+      const targets = best.filter((b) => (found.get(b)?.length ?? 0) > 0);
+      let failed: string | null = null;
+      await inBatches(targets, 4, async (b) => {
+        const pairs = found.get(b)!.slice(0, MAX_CANDIDATES);
+        const v = await verifySources({
+          apiKey: c.anthropicApiKey!,
+          model,
+          ebay: {
+            title: b.title,
+            priceUsd: b.priceUsd + b.shippingUsd,
+            condition: b.condition === "used" ? "used" : "new",
+            gtin: b.gtin,
+            mpn: b.mpn,
+            brand: b.brand,
+          },
+          offers: pairs.map((p) => p.offer),
+          fxRate: settings.fxRate,
+        });
+        b.ai = { verdict: v.verdict, reason: v.reason };
+        if (v.verdict === "error") {
+          failed ??= v.reason;
+          return; // AI が使えなかったときはルールの結果のまま（画面に「未確認」と出す）
+        }
+        if (v.verdict === "same") {
+          b.source = cheapestSource(v.sameIndices.map((k) => pairs[k].source));
+          b.matchConfidence = b.matchMethod === "ai" ? "mid" : "high";
+          b.rejectedSource = null;
+        } else {
+          b.rejectedSource = pairs[0].source;
+          b.source = null;
+        }
+      });
+      base.aiChecked = targets.length;
+      if (failed) errors.push(failed);
+    }
+  }
 
   // ---- 5. 利益計算 ----
   const fee = bundle.feeProfiles.find((f) => f.id === settings.defaultFeeProfileId) ?? bundle.feeProfiles[0];

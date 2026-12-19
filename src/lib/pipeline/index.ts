@@ -94,6 +94,7 @@ export async function runVerifyStep(opts: { productIds?: number[]; useAi: boolea
         model: ai.model,
         jp: { title: p.title, priceJpy: offer?.priceJpy ?? 0, condition: p.condition, shop: null, jan: p.jan },
         listings,
+        fxRate: getSettingsBundle().settings.fxRate,
       });
       if (r.verdict === "error") {
         s.errors.push(r.reason);
