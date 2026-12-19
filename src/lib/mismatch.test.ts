@@ -52,6 +52,14 @@ describe("packMismatch（BOX とバラ・パック）", () => {
     expect(packMismatch("ポケモンカード メガオーラシーカー 拡張パック", box)).not.toBeNull();
     expect(packMismatch("ピカチュウex SAR シングル", box)).not.toBeNull();
   });
+  it("BOX の出品にバラの15枚は別の商品（BOX の字があっても）", () => {
+    const box = ["Pokemon Card Booster Box Japanese Sealed"];
+    expect(packMismatch("ポケモンカード まとめ売り 15枚", box)).not.toBeNull();
+    expect(packMismatch("ポケモンカード 15枚セット", box)).not.toBeNull();
+    expect(packMismatch("ポケモンカード BOX 開封 バラ 15枚", box)).not.toBeNull();
+    expect(packMismatch("ポケモンカード BOX 未開封 シュリンク付き", box)).toBeNull();
+    expect(packMismatch("ポケモンカード 拡張パック 1パック5枚入り", ["Pokemon Booster Pack Japanese"])).toBeNull();
+  });
   it("鑑定済み1枚の出品に BOX は別の商品", () => {
     expect(packMismatch("ポケモンカード VSTARユニバース BOX シュリンク付き", ["Pikachu VMAX PSA 10 s12a Japanese"])).not.toBeNull();
   });
