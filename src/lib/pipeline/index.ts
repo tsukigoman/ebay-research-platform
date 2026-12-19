@@ -89,10 +89,10 @@ export async function runVerifyStep(opts: { productIds?: number[]; useAi: boolea
     try {
       const listings = (await searchEbay({ token: ai.token, query: p.ebayQuery!, condition: p.condition, limit: 5 })).listings;
       const offer = db.select().from(schema.sourceOffers).where(eq(schema.sourceOffers.productId, p.id)).get();
-      // 無料のルール（付属品・BOX とバラなど）で別の商品と分かれば、AI は使わない
-      const { accessoryMismatch, packMismatch } = await import("../mismatch");
+      // 無料のルール（付属品・BOX とバラ・シュリンクなど）で別の商品と分かれば、AI は使わない
+      const { accessoryMismatch, packMismatch, shrinkMismatch } = await import("../mismatch");
       const titles = listings.map((l) => l.title);
-      const rule = accessoryMismatch(p.title, titles) ?? packMismatch(p.title, titles);
+      const rule = accessoryMismatch(p.title, titles) ?? packMismatch(p.title, titles) ?? shrinkMismatch(p.title, titles);
       if (rule) {
         aiLeft++;
         s.aiChecked--;

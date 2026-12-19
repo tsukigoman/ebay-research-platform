@@ -11,7 +11,7 @@
 export type QtyUnit = "carton" | "box" | "pack" | "single";
 export type Quantity = { unit: QtyUnit; count: number; label: string };
 
-const UNIT_LABEL: Record<QtyUnit, string> = { carton: "カートン", box: "BOX", pack: "パック", single: "枚（シングル・バラ）" };
+const UNIT_LABEL: Record<QtyUnit, string> = { carton: "カートン", box: "BOX", pack: "パック", single: "枚（カードのバラ）" };
 
 const N = "(?<![\\d.])(\\d{1,2})";
 const SP = "\\s*";
@@ -37,9 +37,19 @@ function lotCount(t: string): number | null {
   ]);
 }
 
+// カードをバラで売っている印（BOX の字があっても、これがあれば中身のバラ売り）。「未開封」は除く
+const LOOSE = /バラ|シングル|(?<!未)開封|まとめ売り|オリパ|\bsingles?\b|\b(?:PSA|BGS|CGC)\s?\d|graded|\bloose\b/i;
+// 「15枚」のような枚数（「5枚入り」は中身の数なので除く）
+const CARDS = /(?<![\d.])(\d{1,3})\s*枚(?!\s*入)/;
+
 export function readQuantity(title: string): Quantity | null {
   const t = title.normalize("NFKC").replace(/\s+/g, " ");
   const lot = lotCount(t);
+
+  if (LOOSE.test(t)) {
+    const n = Number(t.match(CARDS)?.[1] ?? 1) || 1;
+    return { unit: "single", count: n, label: `${n}${UNIT_LABEL.single}` };
+  }
 
   if (/カートン|carton|\bcase\b/i.test(t)) {
     const n = firstNumber(t, [`${N}${SP}(?:カートン|cartons?|cases?)`]) ?? lot ?? 1;
@@ -57,9 +67,11 @@ export function readQuantity(title: string): Quantity | null {
       ]) ?? lot ?? 1;
     return { unit: "pack", count: n, label: `${n}${UNIT_LABEL.pack}` };
   }
-  // カード1枚（シングル・バラ・鑑定品）。BOX・パックの字がないときだけ
-  if (/シングル|バラ|(?<![\d.])1\s*枚|\bsingles?\b|\b(?:PSA|BGS|CGC)\s?\d|graded/i.test(t)) {
-    return { unit: "single", count: 1, label: `1${UNIT_LABEL.single}` };
+  // 「15枚」など枚数だけ書いてあるもの（BOX・パックの字がないとき）はカードのバラ
+  const cards = t.match(CARDS);
+  if (cards) {
+    const n = Number(cards[1]);
+    return { unit: "single", count: n, label: `${n}${UNIT_LABEL.single}` };
   }
   return null;
 }
