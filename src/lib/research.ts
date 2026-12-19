@@ -1,5 +1,6 @@
 import "server-only";
 import { VERIFY_MODEL, verifyMatch, type AiVerdict } from "./ai-verify";
+import { ruleMismatch } from "./mismatch";
 import { getCredentials } from "./credentials";
 import { getStoreShippingMap, lookupStoreShipping } from "./store-shipping";
 import { getSettingsBundle } from "./data";
@@ -109,6 +110,8 @@ export type ResearchRow = JapanOffer & {
   match: EbayMatch;
   /** AI 調査員の判定（チェックしていなければ null） */
   ai: AiVerdict | null;
+  /** ルール（無料）で見つけた「別の商品かも」の理由（付属品・安すぎる）。なければ null */
+  mismatch: string | null;
   result: ProfitResult;
   isTarget: boolean;
 };
@@ -376,7 +379,7 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
   const sortRows = (rows: ResearchRow[]) =>
     rows.sort(
       (a, b) =>
-        Number(a.ai?.verdict === "different") - Number(b.ai?.verdict === "different") ||
+        Number(a.ai?.verdict === "different" || !!a.mismatch) - Number(b.ai?.verdict === "different" || !!b.mismatch) ||
         (b.result.profitJpy ?? -Infinity) - (a.result.profitJpy ?? -Infinity) ||
         b.totalCostJpy - a.totalCostJpy,
     );
@@ -395,8 +398,16 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
       const m = marketFrom(same, settings.ebayPriceBasis);
       return { ...r.match, basisUsd: m.basisUsd ?? r.match.basisUsd, count: same.length, sample: same[0] ?? r.match.sample, listings: same };
     };
+    // さらに、無料のルールで別の商品と分かったものと、利益の目標に届かないもの（仕入れない商品）にも使わない
     const targets = rows
-      .filter((r) => r.match.listings.length > 0 && r.match.method !== "manual" && r.match.method !== "jan")
+      .filter(
+        (r) =>
+          r.match.listings.length > 0 &&
+          r.match.method !== "manual" &&
+          r.match.method !== "jan" &&
+          !r.mismatch &&
+          r.isTarget,
+      )
       .slice(0, MATCH_LIMIT);
     const verdicts = new Map<ResearchRow, AiVerdict>();
     for (let i = 0; i < targets.length; i += 4) {
@@ -473,8 +484,19 @@ function makeRow(
     settings,
     ctx.tiers,
   );
-  const rejected = ai?.verdict === "different";
   const damaged = looksDamaged(o.title);
+  // 無料のルールで別の商品を見つける（AI が「同じ」と言ったものは AI を優先）
+  const mismatch =
+    ai?.verdict === "same" || match.basisUsd == null
+      ? null
+      : ruleMismatch({
+          jpTitle: o.title,
+          costJpy: o.priceJpy + shipping.jpy,
+          ebayTitles: match.listings.length ? match.listings.map((l) => l.title) : match.sample ? [match.sample.title] : [],
+          ebayUsd: match.basisUsd,
+          fxRate: settings.fxRate,
+        });
+  const rejected = ai?.verdict === "different" || !!mismatch;
   return {
     ...o,
     shippingUsedJpy: shipping.jpy,
@@ -484,6 +506,7 @@ function makeRow(
     totalCostJpy: o.priceJpy + shipping.jpy,
     match,
     ai,
+    mismatch,
     result: match.basisUsd == null ? { ...result, profitJpy: null, marginPct: null, roiPct: null } : result,
     isTarget:
       !rejected &&

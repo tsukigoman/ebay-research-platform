@@ -53,7 +53,8 @@ export function BestsellersView({
   const [useRakuten, setUseRakuten] = useState(configured.rakuten);
   const [useYahoo, setUseYahoo] = useState(configured.yahoo);
   const [aiKeywords, setAiKeywords] = useState(configured.anthropic);
-  const [aiVerify, setAiVerify] = useState(configured.anthropic);
+  // AI のチェックは有料なので初期設定はオフ（無料のルールのチェックはいつも行う）
+  const [aiVerify, setAiVerify] = useState(false);
   const [tab, setTab] = useState("all");
   const [sortBy, setSortBy] = useState<SortKey>("score");
   const [onlyOk, setOnlyOk] = useState(false);
@@ -222,7 +223,7 @@ export function BestsellersView({
             label="AI で同じ商品か確かめる"
             hint={
               configured.anthropic
-                ? `JAN が完全に一致したものは AI なし。ほかは安い Haiku が1件1回確認。1回の調査で最大 約${Math.ceil(VERIFY_YEN_PER_CALL * BEST_COUNT)}円`
+                ? `有料・初期はオフ。付属品や安すぎる候補は無料のルールで外します。オンにすると、70点以上になりそうな商品だけ Haiku が確認（JAN 完全一致は除く）。1回の調査で最大 約${Math.ceil(VERIFY_YEN_PER_CALL * BEST_COUNT)}円`
                 : "Anthropic の API キー未設定"
             }
             checked={aiVerify && configured.anthropic}
@@ -479,7 +480,11 @@ function BestsellerRow({
               <>
                 <span className="inline-flex items-center gap-1 font-medium text-negative">
                   <ShieldX className="size-3.5 shrink-0" />
-                  {i.ai?.verdict === "different" ? "AI のチェックで別の商品" : "AI で同じ商品と確認できず"}
+                  {i.ai?.checks === 0
+                    ? "自動チェックで別の商品の可能性"
+                    : i.ai?.verdict === "different"
+                      ? "AI のチェックで別の商品"
+                      : "AI で同じ商品と確認できず"}
                 </span>
                 <span className="text-[10px] text-muted-foreground">
                   国内の候補 {yen(i.rejectedSource.priceJpy + i.rejectedSource.shippingJpy)} は仕入れ先にしていません
@@ -546,7 +551,7 @@ function BestsellerRow({
 /** 仕入れ先が見つかった商品の、AI のチェック結果 */
 function AiNote({ item }: { item: BestsellerItem }) {
   const ai = item.ai;
-  if (!ai) return <span className="text-[10px] text-muted-foreground">AI 未確認（ルールの一致だけ）</span>;
+  if (!ai) return <span className="text-[10px] text-muted-foreground">ルールで確認（AI は未使用）</span>;
   if (ai.verdict === "same") {
     const label = ai.checks === 0 ? "JAN が完全に一致（AI なし）" : "AI が同じ商品と確認";
     return (

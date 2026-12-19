@@ -120,6 +120,7 @@ export function AutoResearch({
           matchConfidence: m.confidence,
           aiVerdict: o.ai?.verdict ?? null,
           quantityMismatch: !!cautionsFor(o).qty,
+          mismatch: o.mismatch ?? null,
           targetMinProfit: settings.targetMinProfit,
           targetMinMargin: settings.targetMinMargin,
         });
@@ -298,8 +299,8 @@ export function AutoResearch({
               >
                 <p className="font-semibold">AI 二重チェックをオンにすると料金がかかります</p>
                 <p className="mt-1 text-xs leading-relaxed">
-                  リサーチ1回につき最大20件を AI（Claude Haiku・安いモデル）が確認します。JAN で一致した商品には使いません。
-                  AI が「同じ商品」と言った出品だけで価格を出します。
+                  付属品や安すぎる候補は、オフのままでも無料のルールで見つけます。オンにすると、利益の目標を満たす商品だけを
+                  AI（Claude Haiku・安いモデル）が1件1回確認します（最大20件。JAN で一致した商品には使いません）。AI が「同じ商品」と言った出品だけで価格を出します。
                   料金は1件あたり約{VERIFY_YEN_PER_CALL}円、1回のリサーチで最大 約{Math.ceil(VERIFY_YEN_PER_CALL * 20)}
                   円です（為替や商品名の長さで変わります）。Anthropic に登録したお支払い方法に請求されます。
                 </p>
@@ -645,7 +646,7 @@ function PickupCard({
 }
 
 /** 数量違い（10パック⇔BOX など）と、うますぎる利益率の注意 */
-function cautionsFor(o: ResearchRow): { qty: string | null; margin: string | null } {
+function cautionsFor(o: ResearchRow): { qty: string | null; margin: string | null; mismatch: string | null } {
   const titles = o.match.listings.length ? o.match.listings.map((l) => l.title) : o.match.sample ? [o.match.sample.title] : [];
   const qty = o.match.basisUsd != null ? (compareQuantity(o.title, titles)?.message ?? null) : null;
   const mg = o.result.marginPct;
@@ -653,14 +654,20 @@ function cautionsFor(o: ResearchRow): { qty: string | null; margin: string | nul
     o.match.basisUsd != null && mg != null && mg >= SUSPICIOUS_MARGIN_PCT
       ? `利益率 ${mg.toFixed(1)}% は高すぎるかもしれません。数量・セット内容・言語版が同じか必ず確認してください`
       : null;
-  return { qty, margin };
+  return { qty, margin, mismatch: o.mismatch ?? null };
 }
 
 function Cautions({ o }: { o: ResearchRow }) {
-  const { qty, margin } = cautionsFor(o);
-  if (!qty && !margin) return null;
+  const { qty, margin, mismatch } = cautionsFor(o);
+  if (!qty && !margin && !mismatch) return null;
   return (
     <div className="mt-1 flex max-w-[460px] flex-col gap-0.5 text-[11px] leading-snug font-medium text-negative">
+      {mismatch && (
+        <p className="flex items-start gap-1">
+          <TriangleAlert className="mt-px size-3 shrink-0" />
+          別の商品の可能性：{mismatch}
+        </p>
+      )}
       {qty && (
         <p className="flex items-start gap-1">
           <TriangleAlert className="mt-px size-3 shrink-0" />

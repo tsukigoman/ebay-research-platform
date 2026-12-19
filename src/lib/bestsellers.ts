@@ -11,6 +11,8 @@ import { getEbayItem, getEbayToken, searchEbay, type EbayItemSales, type EbayLis
 import { hasExcludedWord, matchesAllWords, searchRakuten, searchYahoo, type JapanOffer } from "./integrations/japan";
 import { titleHasModel } from "./matching";
 import { MAX_CANDIDATES, VERIFY_MODEL, verifySources } from "./ai-verify";
+import { LISTING_LINE } from "./buy-score";
+import { ruleMismatch } from "./mismatch";
 import { calculateProfit } from "./profit";
 import { FALLBACK_MIN_PRICE_JPY, looksDamaged } from "./research";
 import { getStoreShippingMap, lookupStoreShipping } from "./store-shipping";
@@ -24,6 +26,7 @@ import {
   sortSources,
   condFrom,
   rankBestsellers,
+  scoreBestseller,
   usableGtin,
   usableModel,
   type BestsellerItem,
@@ -283,16 +286,33 @@ export async function runBestsellers(input: BestsellerInput): Promise<Bestseller
               ? titleHasModel(o.title, q)
               : matchesAllWords(o.title, q)),
       );
-      const pairs = ok.map((offer) => ({ offer, source: toSource(offer) }));
-      found.set(b, sortSources(pairs, (p) => p.source));
-      b.source = cheapestSource(pairs.map((p) => p.source));
+      const pairs = sortSources(
+        ok.map((offer) => ({ offer, source: toSource(offer) })),
+        (p) => p.source,
+      );
+      // 無料のルールで別の商品（付属品・安すぎる）を外す
+      const why = (p: (typeof pairs)[number]) =>
+        ruleMismatch({
+          jpTitle: p.offer.title,
+          costJpy: p.source.priceJpy + p.source.shippingJpy,
+          ebayTitles: [b.title],
+          ebayUsd: b.priceUsd + b.shippingUsd,
+          fxRate: settings.fxRate,
+        });
+      const good = pairs.filter((p) => !why(p));
+      found.set(b, good);
+      b.source = good[0]?.source ?? null;
+      if (!good.length && pairs.length) {
+        b.rejectedSource = pairs[0].source;
+        b.ai = { verdict: "different", reason: `ルールで除外：${why(pairs[0])}`, checks: 0 };
+      }
     }),
   );
   if (platformErrors) errors.push(`国内の検索が ${platformErrors} 回失敗しました（API キーや回数制限を確認してください）`);
 
-  // ---- 4.5 AI のチェック（料金を抑えるため、必要なものだけ） ----
+  // ---- 4.5 AI のチェック（料金を抑えるため、必要なものだけ・初期設定はオフ） ----
   // - JAN コードが完全に一致した仕入れ先があれば AI は使わない
-  // - それ以外は Haiku が1件1回で判定する
+  // - 出品OK（70点以上）になりそうな商品だけ、Haiku が1件1回で判定する（点数の低い商品は仕入れないので確かめない）
   // - 同じ商品と言えなかった候補は仕入れ先にしない（点数をつけない）
   const fee = bundle.feeProfiles.find((f) => f.id === settings.defaultFeeProfileId) ?? bundle.feeProfiles[0];
   const svc = bundle.shippingServices.find((s) => s.id === settings.defaultShippingServiceId) ?? bundle.shippingServices[0];
@@ -326,7 +346,7 @@ export async function runBestsellers(input: BestsellerInput): Promise<Bestseller
       if (exact.length) {
         b.source = exact[0].source;
         b.ai = { verdict: "same", reason: "JAN コードが完全に一致したため、AI は使っていません", checks: 0 };
-      } else targets.push(b);
+      } else if (scoreBestseller(withProfit(b, b.source), settings).points >= LISTING_LINE) targets.push(b);
     }
     if (targets.length && !c.anthropicApiKey)
       errors.push("AI のチェックには Anthropic の API キーが必要です（設定画面の「AI 調査員」）");
