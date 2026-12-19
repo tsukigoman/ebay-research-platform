@@ -44,7 +44,7 @@ const columns = helper.columns([
     sortFn: "alphanumeric",
     cell: ({ row }) => <ProductCell r={row.original} />,
   }),
-  helper.accessor((r) => (r.buyScore.score === null ? undefined : r.buyScore.score * 1000 + r.buyScore.points), {
+  helper.accessor((r) => (r.buyScore.score === null ? undefined : r.buyScore.points), {
     id: "buyScore",
     header: "仕入れ判断",
     sortDescFirst: true,

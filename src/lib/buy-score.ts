@@ -7,8 +7,9 @@
  * - 過去の売れ行き（ひと月あたりに売れた数）
  * - 競合（出品中の数 ÷ 月の販売数 ＝ 何か月分の在庫が並んでいるか）
  * - 新品・中古の区別や照合の確かさなどのリスク
- * を点数にして合計し（100点満点）、1〜10 の段階にする。
+ * を点数にして合計し、100点満点の点数で表す（10点ごとに区切った 1〜10 の段階も持つ）。
  * 赤字・在庫切れ・別商品の疑いなど、ひとつで「買わない」理由になるものは上限（キャップ）をかける。
+ * 上限は段階で決め（例：売れ行き未入力は最大 7 ＝ 70点）、点数もその上限で抑える。
  */
 
 export type Cond = "new" | "used";
@@ -61,8 +62,10 @@ export type BuyScore = {
   score: number | null;
   label: string;
   tone: "positive" | "accent" | "warning" | "negative" | "muted";
-  /** 合計点（100点満点） */
+  /** 仕入れ判断の点数（100点満点・上限をかけた後） */
   points: number;
+  /** 上限をかける前の合計点 */
+  rawPoints: number;
   parts: ScorePart[];
   /** 上限をかけた理由 */
   caps: string[];
@@ -160,6 +163,7 @@ export function buyScore(i: BuyScoreInput): BuyScore {
       label: "計算できません",
       tone: "muted",
       points: 0,
+      rawPoints: 0,
       parts: [],
       caps: ["送料表の範囲外か eBay の価格が取れていないため、純利益が計算できません"],
       expectedProfitJpy: null,
@@ -196,7 +200,7 @@ export function buyScore(i: BuyScoreInput): BuyScore {
   let salesPts: number;
   if (perMonth === null) {
     salesPts = 10;
-    cap(7, "過去の売れ行きが分からないため、最大 7 までにしています（Product Research の数字を入れると正しく判定します）", true);
+    cap(7, "過去の売れ行きが分からないため、最大 70 点までにしています（Product Research の数字を入れると正しく判定します）", true);
   } else {
     salesPts = curve(perMonth, [[0, 0], [0.2, 4], [0.5, 9], [1, 15], [3, 24], [6, 30]]);
     if (i.sold!.soldCount === 0) cap(2, `直近 ${i.sold!.periodDays} 日に1つも売れていません`);
@@ -276,18 +280,19 @@ export function buyScore(i: BuyScoreInput): BuyScore {
 
   if (!i.inStock) cap(1, "仕入れ先が在庫切れです（売れても発注できません）");
 
-  const points = parts.reduce((n, p) => n + p.points, 0);
-  const raw = Math.min(10, Math.max(1, Math.round(points / 10)));
+  const rawPoints = Math.round(parts.reduce((n, p) => n + p.points, 0));
   const maxCap = caps.length ? Math.min(...caps.map((c) => c.max)) : 10;
-  const score = Math.min(raw, maxCap);
+  const points = Math.min(rawPoints, maxCap * 10);
+  const score = Math.min(10, Math.max(1, Math.round(points / 10)));
   return {
     score,
     label: SCORE_LABEL[score],
     tone: scoreTone(score),
-    points: Math.round(points),
+    points,
+    rawPoints,
     parts: parts.map((p) => ({ ...p, points: round1(p.points) })),
     // 実際に段階を下げた理由と、ひとつで見送りになる理由だけを出す
-    caps: caps.filter((c) => c.always || c.max < raw || c.max <= 2).map((c) => c.reason),
+    caps: caps.filter((c) => c.always || c.max * 10 < rawPoints || c.max <= 2).map((c) => c.reason),
     expectedProfitJpy: profit,
     expectedMarginPct: margin,
     expectedPriceUsd,

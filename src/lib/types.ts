@@ -119,7 +119,7 @@ export type ProductRow = {
   };
   result: ProfitResult;
   isTarget: boolean;
-  /** 仕入れ判断（10段階） */
+  /** 仕入れ判断（100点満点） */
   buyScore: BuyScore;
 };
 

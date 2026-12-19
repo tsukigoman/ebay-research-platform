@@ -55,6 +55,7 @@ describe("buyScore", () => {
   it("caps at 7 when the sales history is unknown", () => {
     const s = buyScore(base());
     expect(s.score).toBeLessThanOrEqual(7);
+    expect(s.points).toBeLessThanOrEqual(70);
     expect(s.caps.join()).toContain("売れ行き");
   });
 
@@ -63,6 +64,8 @@ describe("buyScore", () => {
       base({ sold: { periodDays: 90, soldCount: 30, avgPriceUsd: 720, avgShippingUsd: 0, condition: "new", activeCount: 8, source: "manual" } }),
     );
     expect(s.score).toBeGreaterThanOrEqual(9);
+    expect(s.points).toBeGreaterThanOrEqual(85);
+    expect(s.points).toBeLessThanOrEqual(100);
   });
 
   it("uses the lower average sold price (screenshot example: 7 sold in 180 days, avg $656.92 + $57.16)", () => {
@@ -83,6 +86,7 @@ describe("buyScore", () => {
     const s = buyScore(base({ profitJpy: r.profitJpy, marginPct: r.marginPct, basisUsd: 400, revenueJpy: r.revenueJpy }));
     expect(r.profitJpy!).toBeLessThan(0);
     expect(s.score).toBe(1);
+    expect(s.points).toBeLessThanOrEqual(10);
   });
 
   it("is 1 when out of stock, and ≤2 when nothing sold", () => {

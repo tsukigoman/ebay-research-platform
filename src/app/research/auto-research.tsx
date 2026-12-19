@@ -25,7 +25,7 @@ import { STATUS_LABEL, type ProductStatus } from "@/lib/status";
 /** 保存した直後の状態（保存と同時に「検証 → 利益計算」を通す） */
 type SavedInfo = { status: ProductStatus | null; note: string | null };
 
-/** 仕入れ判断（10段階）：行ごとの点数と、Product Research の数字の入れ物 */
+/** 仕入れ判断（100点満点）：行ごとの点数と、Product Research の数字の入れ物 */
 type ScoreCtx = {
   scoreFor: (o: ResearchRow) => BuyScore;
   soldFor: (o: ResearchRow) => SoldData | null;
@@ -378,7 +378,7 @@ export function AutoResearch({
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between border-b px-4 py-3">
             <div>
-              <h2 className="text-sm font-semibold">仕入れ候補と eBay の比較（{sortBy === "profit" ? "利益が大きい順" : "仕入れ判断が高い順"}）</h2>
+              <h2 className="text-sm font-semibold">仕入れ候補と eBay の比較（{sortBy === "profit" ? "利益が大きい順" : "仕入れ判断の点数が高い順"}）</h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 仕入れ値は「商品代金＋国内送料」です。送料の金額は Yahoo!・楽天の API では取れないため、送料別の商品は概算 {yen(data.estimatedShippingJpy)}{" "}
                 で計算しています。商品ページで実際の送料を見て「送料を直す」を押すと、そのストアの送料として覚え、次回から自動で使います。
@@ -399,7 +399,7 @@ export function AutoResearch({
                     onClick={() => setSortBy(k)}
                     className={cn("px-2 py-1", sortBy === k ? "bg-accent text-accent-foreground" : "hover:bg-muted")}
                   >
-                    {k === "profit" ? "純利益の大きい順" : "仕入れ判断の高い順"}
+                    {k === "profit" ? "純利益の大きい順" : "仕入れ判断の点数が高い順"}
                   </button>
                 ))}
               </span>
@@ -437,8 +437,8 @@ export function AutoResearch({
                     ? data.offers
                     : [...data.offers].sort(
                         (a, b) =>
-                          (scoreCtx.scoreFor(b).score ?? 0) - (scoreCtx.scoreFor(a).score ?? 0) ||
-                          (scoreCtx.scoreFor(b).points ?? 0) - (scoreCtx.scoreFor(a).points ?? 0),
+                          (scoreCtx.scoreFor(b).score === null ? -1 : scoreCtx.scoreFor(b).points) -
+                          (scoreCtx.scoreFor(a).score === null ? -1 : scoreCtx.scoreFor(a).points),
                       )
                   ).map((o) => (
                     <OfferRow
@@ -746,7 +746,7 @@ function SaveButton({
               matchMethod: m.method,
               matchConfidence: m.confidence,
               ai: o.ai ? { verdict: o.ai.verdict, reason: o.ai.reason } : null,
-              memo: `自動リサーチ／eBay ${MATCH_LABEL[m.method]}${m.query ? `「${m.query}」` : ""} ${usd(m.basisUsd)}（${m.count}件・信頼度${CONFIDENCE_LABEL[m.confidence]}）${o.ai ? `／AI：${o.ai.reason}` : ""}${o.shippingEstimated ? `／国内送料は概算 ${yen(o.shippingUsedJpy)}（要確認）` : ""}${o.damaged ? "／訳あり・箱傷みの可能性" : ""}${bs.score !== null ? `／仕入れ判断 ${bs.score}/10（${bs.label}）` : ""}${sold ? `／売れた実績 ${sold.periodDays}日で${sold.soldCount}個${sold.avgPriceUsd != null ? `・平均 ${usd(sold.avgPriceUsd)}${sold.avgShippingUsd ? `＋送料 ${usd(sold.avgShippingUsd)}` : ""}` : ""}（${sold.condition === "new" ? "新品" : sold.condition === "used" ? "中古" : "状態指定なし"}）` : ""}${cautionsFor(o).qty ? `／${cautionsFor(o).qty}` : ""}`,
+              memo: `自動リサーチ／eBay ${MATCH_LABEL[m.method]}${m.query ? `「${m.query}」` : ""} ${usd(m.basisUsd)}（${m.count}件・信頼度${CONFIDENCE_LABEL[m.confidence]}）${o.ai ? `／AI：${o.ai.reason}` : ""}${o.shippingEstimated ? `／国内送料は概算 ${yen(o.shippingUsedJpy)}（要確認）` : ""}${o.damaged ? "／訳あり・箱傷みの可能性" : ""}${bs.score !== null ? `／仕入れ判断 ${bs.points}点（${bs.label}）` : ""}${sold ? `／売れた実績 ${sold.periodDays}日で${sold.soldCount}個${sold.avgPriceUsd != null ? `・平均 ${usd(sold.avgPriceUsd)}${sold.avgShippingUsd ? `＋送料 ${usd(sold.avgShippingUsd)}` : ""}` : ""}（${sold.condition === "new" ? "新品" : sold.condition === "used" ? "中古" : "状態指定なし"}）` : ""}${cautionsFor(o).qty ? `／${cautionsFor(o).qty}` : ""}`,
             });
             if (res.error) setError(res.error);
             else onSaved({ status: res.status ?? null, note: res.note ?? null });

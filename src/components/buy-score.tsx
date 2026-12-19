@@ -23,7 +23,7 @@ const BAR: Record<BuyScore["tone"], string> = {
   muted: "bg-muted-foreground",
 };
 
-/** 「仕入れ判断 7/10」のバッジ。押すと内訳が開く */
+/** 「仕入れ判断 72点」のバッジ。押すと内訳が開く */
 export function BuyScoreBadge({ s, size = "md", className }: { s: BuyScore; size?: "sm" | "md"; className?: string }) {
   return (
     <Popover.Root>
@@ -36,15 +36,15 @@ export function BuyScoreBadge({ s, size = "md", className }: { s: BuyScore; size
           <span
             className={cn(
               "inline-flex items-baseline justify-center rounded-md font-mono font-bold tabular-nums",
-              size === "sm" ? "min-w-8 px-1.5 py-0.5 text-sm" : "min-w-10 px-2 py-1 text-lg",
+              size === "sm" ? "min-w-10 px-1.5 py-0.5 text-sm" : "min-w-12 px-2 py-1 text-lg",
               TONE[s.tone],
             )}
           >
-            {s.score ?? "—"}
-            <span className="text-[10px] font-medium opacity-80">/10</span>
+            {s.score === null ? "—" : s.points}
+            <span className="text-[10px] font-medium opacity-80">点</span>
           </span>
           <span className="flex flex-col leading-tight">
-            <span className="text-[10px] text-muted-foreground">仕入れ判断</span>
+            <span className="text-[10px] text-muted-foreground">仕入れ判断（100点満点）</span>
             <span className="text-[11px] font-medium whitespace-nowrap group-hover:underline">{s.label}</span>
           </span>
         </button>
@@ -71,9 +71,11 @@ export function BuyScoreDetail({ s }: { s: BuyScore }) {
       <div className="flex items-center gap-2">
         <Gauge className="size-4 text-muted-foreground" />
         <span className="flex-1 text-sm font-semibold">
-          仕入れ判断 {s.score ?? "—"} / 10（{s.label}）
+          仕入れ判断 {s.score === null ? "—" : s.points} / 100 点（{s.label}）
         </span>
-        <span className="font-mono whitespace-nowrap text-muted-foreground tabular-nums">{s.points} / 100 点</span>
+        {s.rawPoints > s.points && (
+          <span className="font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">上限前 {s.rawPoints} 点</span>
+        )}
       </div>
       {s.caps.length > 0 && (
         <ul className="flex flex-col gap-1">
