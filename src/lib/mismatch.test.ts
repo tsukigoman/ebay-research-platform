@@ -7,6 +7,13 @@ describe("accessoryMismatch（付属品・周辺機器の取り違え）", () =>
       accessoryMismatch("Nintendo Switch 2 対応 SSD 1TB 拡張ストレージ", ["Nintendo Switch 2 Zelda 40th Anniversary Console No Game"]),
     ).toContain("SSD");
   });
+  it("本体の出品に SD カード・microSD Express も別の商品", () => {
+    const console = ["Nintendo Switch 2 Zelda 40th Anniversary Japan Only Console No Game New F/S"];
+    expect(accessoryMismatch("SanDisk microSD Express カード 256GB Nintendo Switch 2 対応", console)).not.toBeNull();
+    expect(accessoryMismatch("マイクロSDXC 512GB Switch2", console)).not.toBeNull();
+    expect(accessoryMismatch("SDカード 1TB ニンテンドースイッチ2", console)).not.toBeNull();
+    expect(accessoryMismatch("メモリーカード Switch 2 用", console)).not.toBeNull();
+  });
   it("eBay 側も付属品なら問題なし", () => {
     expect(accessoryMismatch("Switch 2 専用 保護フィルム", ["Nintendo Switch 2 Screen Protector Film Japan"])).toBeNull();
   });

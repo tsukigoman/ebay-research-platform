@@ -9,12 +9,12 @@
 
 // 付属品・周辺機器・中身なしを表す語（日本語の商品名）
 const JP_ACCESSORY =
-  /(ケース|カバー|フィルム|保護|スリーブ|ローダー|空箱|箱のみ|外箱のみ|説明書のみ|ケーブル|充電器|充電スタンド|アダプタ|SSD|microSD|マイクロSD|ストレージ|スタンド|専用|互換|交換用|替え|ストラップ|パーツ|部品|ポーチ|収納|スキンシール|グリップ)/i;
+  /(ケース|カバー|フィルム|保護|スリーブ|ローダー|空箱|箱のみ|外箱のみ|説明書のみ|ケーブル|充電器|充電スタンド|アダプタ|SSD|micro ?SD|マイクロSD|SDカード|SDXC|SDHC|SD ?Express|メモリー?カード|ストレージ|スタンド|専用|互換|交換用|替え|ストラップ|パーツ|部品|ポーチ|収納|スキンシール|グリップ)/i;
 // 「キャリングケース付き」「専用ケース同梱」のように、本体に付いてくるものは除く
 const INCLUDED = /\S*?(付き|付属|同梱|セット)/g;
 // eBay の英語タイトルで、付属品そのものを売っていることを表す語
 const EN_ACCESSORY =
-  /\b(case|cover|film|protector|sleeves?|loader|empty box|box only|cable|charger|adapter|ssd|micro ?sd|storage|stand|compatible|replacement|strap|parts?|pouch|skin|grip)\b/i;
+  /\b(case|cover|film|protector|sleeves?|loader|empty box|box only|cable|charger|adapter|ssd|micro ?sd|sd ?card|sdxc|memory card|storage|stand|compatible|replacement|strap|parts?|pouch|skin|grip)\b/i;
 
 /** 国内の商品が付属品・周辺機器なのに、eBay は本体らしいとき、その理由（違わなければ null） */
 export function accessoryMismatch(jpTitle: string, ebayTitles: string[]): string | null {
