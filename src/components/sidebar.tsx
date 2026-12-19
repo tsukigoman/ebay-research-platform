@@ -14,6 +14,7 @@ import {
   Monitor,
   Moon,
   ReceiptText,
+  Flame,
   Search,
   Settings,
   ShoppingCart,
@@ -26,6 +27,7 @@ import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/research", label: "自動リサーチ", icon: Search },
+  { href: "/bestsellers", label: "売れ筋ベスト50", icon: Flame },
   { href: "/", label: "保存した商品", icon: LayoutList },
   { href: "/simulator", label: "利益シミュレーター", icon: Calculator },
   { href: "/fees", label: "手数料ガイド・計算", icon: ReceiptText },

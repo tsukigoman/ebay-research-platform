@@ -378,6 +378,24 @@ export async function runKeywordResearch(input: import("@/lib/research").Researc
   return runResearch(input);
 }
 
+/** 日本発の売れ筋ベスト50を調べる（eBay・楽天・Yahoo! の公式 API） */
+export async function runBestsellerResearch(input: import("@/lib/bestsellers").BestsellerInput) {
+  const { runBestsellers } = await import("@/lib/bestsellers");
+  try {
+    return await runBestsellers(input);
+  } catch (e) {
+    return {
+      ranAt: new Date().toISOString(),
+      condition: input.condition,
+      genres: input.genres,
+      items: [],
+      checked: 0,
+      errors: [e instanceof Error ? e.message : "売れ筋を調べられませんでした"],
+      weightG: 0,
+    } satisfies import("@/lib/bestseller-rules").BestsellerRun;
+  }
+}
+
 export type SaveResearchItemInput = {
   title: string;
   condition: "new" | "used";

@@ -110,7 +110,15 @@ export function parseEbaySearch(json: unknown): EbaySearchResult {
 }
 
 export async function searchEbay(
-  opts: { token: string; query: string; condition?: "new" | "used" | "any"; jpOnly?: boolean; limit?: number },
+  opts: {
+    token: string;
+    query: string;
+    condition?: "new" | "used" | "any";
+    jpOnly?: boolean;
+    limit?: number;
+    /** カテゴリで絞る（カンマ区切りのカテゴリ ID） */
+    categoryIds?: string;
+  },
   f: Fetch = fetch,
 ): Promise<EbaySearchResult> {
   const filters = ["buyingOptions:{FIXED_PRICE}", "priceCurrency:USD", "deliveryCountry:US"];
@@ -118,6 +126,7 @@ export async function searchEbay(
   if (opts.condition === "used") filters.push("conditions:{USED}");
   if (opts.jpOnly) filters.push("itemLocationCountry:JP");
   const qs = new URLSearchParams({ q: opts.query, limit: String(opts.limit ?? 50), filter: filters.join(",") });
+  if (opts.categoryIds) qs.set("category_ids", opts.categoryIds);
   const res = await f(`${API}/buy/browse/v1/item_summary/search?${qs}`, {
     headers: {
       Authorization: `Bearer ${opts.token}`,
@@ -172,6 +181,13 @@ export type EbayItemSales = {
   /** 出品した日（UTC の ISO 文字列） */
   listedAt: string | null;
   country: string | null;
+  /** JAN / UPC / EAN（出品者が入れていれば） */
+  gtin?: string | null;
+  /** 型番（MPN） */
+  mpn?: string | null;
+  brand?: string | null;
+  /** 商品の状態（New / Used など） */
+  condition?: string | null;
 };
 
 type RawItem = {
@@ -188,9 +204,26 @@ type RawItem = {
   }[];
   itemCreationDate?: string;
   itemLocation?: { country?: string };
+  gtin?: string;
+  mpn?: string;
+  brand?: string;
+  condition?: string;
+  localizedAspects?: { name?: string; value?: string }[];
 };
 
 const numOrNull = (v: unknown) => (v === undefined || v === null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+
+function aspect(j: RawItem, name: RegExp): string | undefined {
+  return j.localizedAspects?.find((a) => a.name && name.test(a.name.trim()))?.value;
+}
+
+/** 「Does not apply」などの埋め草は捨てる */
+function cleanCode(v: string | undefined | null): string | null {
+  if (!v) return null;
+  const t = v.trim();
+  if (!t || /does not apply|not applicable|^n\/?a$|^none$|unbranded/i.test(t)) return null;
+  return t;
+}
 
 export function parseEbayItem(json: unknown): EbayItemSales {
   const j = json as RawItem;
@@ -206,6 +239,10 @@ export function parseEbayItem(json: unknown): EbayItemSales {
     availableQuantity: numOrNull(a?.estimatedAvailableQuantity ?? a?.estimatedRemainingQuantity),
     listedAt: j.itemCreationDate ?? null,
     country: j.itemLocation?.country ?? null,
+    gtin: cleanCode(j.gtin ?? aspect(j, /^(ean|upc|jan|gtin)$/i)),
+    mpn: cleanCode(j.mpn ?? aspect(j, /^(mpn|model|model number)$/i)),
+    brand: j.brand ?? aspect(j, /^brand$/i) ?? null,
+    condition: j.condition ?? null,
   };
 }
 

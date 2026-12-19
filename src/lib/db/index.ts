@@ -210,6 +210,12 @@ ALTER TABLE settings ADD COLUMN sender_name TEXT;
 ALTER TABLE settings ADD COLUMN sender_address TEXT;
 ALTER TABLE settings ADD COLUMN sender_phone TEXT;
 `,
+  // v15: 日本発の売れ筋ベスト50（調べた結果をまるごと JSON で残す）
+  `
+CREATE TABLE IF NOT EXISTS bestseller_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ran_at TEXT NOT NULL, data TEXT NOT NULL
+);
+`,
 ];
 
 function migrate(sqlite: SqliteDatabase) {

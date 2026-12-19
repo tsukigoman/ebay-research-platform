@@ -306,3 +306,10 @@ export const shipments = sqliteTable("shipments", {
   fulfillmentId: text("fulfillment_id"),
   shippedAt: text("shipped_at").notNull(),
 });
+
+/** 日本発の売れ筋ベスト50（調べた結果を JSON で保存。画面は最新の1件を表示） */
+export const bestsellerRuns = sqliteTable("bestseller_runs", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  ranAt: text("ran_at").notNull(),
+  data: text("data").notNull(),
+});
