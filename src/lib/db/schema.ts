@@ -193,8 +193,8 @@ export const verifications = sqliteTable("verifications", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   productId: integer("product_id").notNull(),
   verdict: text("verdict", { enum: ["same", "different", "unsure"] }).notNull(),
-  /** jan=JAN一致（ルール） / ai=AI 調査員 / manual=人が確認 */
-  method: text("method", { enum: ["jan", "ai", "manual"] }).notNull(),
+  /** jan=JAN一致（ルール） / ai=AI 調査員 / manual=人が確認 / rule=付属品・BOXとバラなどの自動チェック */
+  method: text("method", { enum: ["jan", "ai", "manual", "rule"] }).notNull(),
   reason: text("reason").notNull(),
   model: text("model"),
   createdAt: text("created_at").notNull(),

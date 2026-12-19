@@ -2,15 +2,16 @@
  * 国内の商品と eBay の出品で「数量・セット内容」が違いそうなところを見つける（API を呼ばない純粋な処理）
  *
  * 例：国内「【10パック】拡張パック」⇔ eBay「Booster Box」→ BOX（まとめ売り）の可能性
+ *     国内「バラ」「シングル」「PSA10」（カード1枚）⇔ eBay「Booster Box」→ 別の商品
  *     国内「2BOX セット」⇔ eBay「1 box」、国内「1カートン」⇔ eBay「box」など
  *
  * 商品名から「単位（カートン／BOX／パック）」と「数」を読み取り、どちらも読めたときだけ比べる。
  * BOX の商品名にある「30パック入り」は中身の数なので、数量としては数えない。
  */
-export type QtyUnit = "carton" | "box" | "pack";
+export type QtyUnit = "carton" | "box" | "pack" | "single";
 export type Quantity = { unit: QtyUnit; count: number; label: string };
 
-const UNIT_LABEL: Record<QtyUnit, string> = { carton: "カートン", box: "BOX", pack: "パック" };
+const UNIT_LABEL: Record<QtyUnit, string> = { carton: "カートン", box: "BOX", pack: "パック", single: "枚（シングル・バラ）" };
 
 const N = "(?<![\\d.])(\\d{1,2})";
 const SP = "\\s*";
@@ -55,6 +56,10 @@ export function readQuantity(title: string): Quantity | null {
         `(?:パック|packs?)${SP}[x×]${SP}${N}(?!\\d)`,
       ]) ?? lot ?? 1;
     return { unit: "pack", count: n, label: `${n}${UNIT_LABEL.pack}` };
+  }
+  // カード1枚（シングル・バラ・鑑定品）。BOX・パックの字がないときだけ
+  if (/シングル|バラ|(?<![\d.])1\s*枚|\bsingles?\b|\b(?:PSA|BGS|CGC)\s?\d|graded/i.test(t)) {
+    return { unit: "single", count: 1, label: `1${UNIT_LABEL.single}` };
   }
   return null;
 }

@@ -674,7 +674,7 @@ function PipelineCard({
 }
 
 const VERDICT_LABEL = { same: "同じ商品", different: "別の商品", unsure: "判断できず" } as const;
-const METHOD_LABEL = { jan: "JAN一致", ai: "AI 調査員", manual: "人の確認" } as const;
+const METHOD_LABEL = { jan: "JAN一致", ai: "AI 調査員", manual: "人の確認", rule: "自動チェック" } as const;
 
 /** 商品の詳細：検証・利益計算の結果と、状態の履歴 */
 function PipelinePanel({ r, info }: { r: ProductRow; info: ProductPipelineInfo | undefined }) {
