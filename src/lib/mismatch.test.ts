@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accessoryMismatch, packMismatch, ruleMismatch, tooCheap } from "./mismatch";
+import { accessoryMismatch, packMismatch, ruleMismatch, shrinkMismatch, tooCheap } from "./mismatch";
 
 describe("accessoryMismatch（付属品・周辺機器の取り違え）", () => {
   it("本体の出品に SSD は別の商品", () => {
@@ -68,5 +68,26 @@ describe("packMismatch（BOX とバラ・パック）", () => {
   });
   it("1BOX と 2BOX は別", () => {
     expect(packMismatch("ワンピースカード 2BOX セット", ["One Piece Card Booster Box OP-07 Japanese"])).not.toBeNull();
+  });
+});
+
+describe("shrinkMismatch（トレカ BOX のシュリンク）", () => {
+  const shrink = ["Pokemon Card MEGA Aura Seeker Booster Box M7 Japanese w/Shrink"];
+  const sealed = ["One Piece Card Game OP-07 Booster Box Japanese Factory Sealed"];
+  it("eBay がシュリンク付きなら、国内もシュリンク付きの BOX だけ同じ", () => {
+    expect(shrinkMismatch("ポケモンカード メガオーラシーカー BOX シュリンク付き", shrink)).toBeNull();
+    expect(shrinkMismatch("ポケモンカード メガオーラシーカー BOX 未開封", shrink)).not.toBeNull();
+    expect(shrinkMismatch("ポケモンカード メガオーラシーカー BOX シュリンクなし", shrink)).not.toBeNull();
+    expect(shrinkMismatch("ポケモンカード メガオーラシーカー BOX", shrink)).not.toBeNull();
+  });
+  it("eBay が Sealed なら、国内はシュリンク付きか未開封", () => {
+    expect(shrinkMismatch("ワンピースカード 500年後の未来 BOX 未開封", sealed)).toBeNull();
+    expect(shrinkMismatch("ワンピースカード 500年後の未来 BOX テープ付き", sealed)).not.toBeNull();
+  });
+  it("eBay がシュリンク・Sealed と書いていなければ問わない", () => {
+    expect(shrinkMismatch("ポケモンカード BOX", ["Pokemon Card Booster Box Japanese"])).toBeNull();
+  });
+  it("カード以外の BOX には使わない", () => {
+    expect(shrinkMismatch("ガンプラ HG BOX", ["Bandai Gunpla HG Model Kit Box Sealed"])).toBeNull();
   });
 });
