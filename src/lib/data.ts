@@ -1,4 +1,5 @@
 import "server-only";
+import { buyScore } from "./buy-score";
 import { eq } from "drizzle-orm";
 import { db, schema } from "./db";
 import { calculateProfit, isTarget } from "./profit";
@@ -140,6 +141,26 @@ export function getProductRows(bundle: SettingsBundle): ProductRow[] {
       isTarget:
         source.inStock &&
         isTarget(result.profitJpy, result.marginPct, settings.targetMinProfit, settings.targetMinMargin),
+      buyScore: buyScore({
+        profitJpy: result.profitJpy,
+        marginPct: result.marginPct,
+        basisUsd: ebay.priceUsd + ebay.shippingUsd,
+        revenueJpy: result.revenueJpy,
+        breakEvenPriceUsd: result.breakEvenPriceUsd === null ? null : result.breakEvenPriceUsd + ebay.shippingUsd,
+        itemCondition: p.condition,
+        // 保存した商品は「30日販売」（なければ 90日販売）を売れた実績として使う
+        sold:
+          ebay.sold30d !== null
+            ? { periodDays: 30, soldCount: ebay.sold30d, avgPriceUsd: null, avgShippingUsd: null, condition: p.condition, activeCount: null, source: "saved" }
+            : ebay.sold90d !== null
+              ? { periodDays: 90, soldCount: ebay.sold90d, avgPriceUsd: null, avgShippingUsd: null, condition: p.condition, activeCount: null, source: "saved" }
+              : null,
+        competitorCount: ebay.competitorCount,
+        inStock: source.inStock,
+        matchConfidence: (p.matchConfidence as "high" | "mid" | "low" | "none" | null) ?? null,
+        targetMinProfit: settings.targetMinProfit,
+        targetMinMargin: settings.targetMinMargin,
+      }),
     };
   });
 }

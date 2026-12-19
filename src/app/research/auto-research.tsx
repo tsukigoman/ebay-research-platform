@@ -1,11 +1,13 @@
 "use client";
 
-import { Fragment, useState, useTransition } from "react";
+import { createContext, Fragment, useContext, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { Bot, Check, ExternalLink, Loader2, Search, Sparkles, TriangleAlert } from "lucide-react";
 import { runKeywordResearch, saveResearchItem, updateShopShipping } from "@/app/actions";
 import { ProfitBreakdown } from "@/components/profit-breakdown";
 import { SalesHistoryButton } from "@/components/sales-history";
+import { BuyScoreBadge } from "@/components/buy-score";
+import { buyScore, monthlyPace, type BuyScore, type SoldData } from "@/lib/buy-score";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -22,6 +24,43 @@ import { STATUS_LABEL, type ProductStatus } from "@/lib/status";
 
 /** 保存した直後の状態（保存と同時に「検証 → 利益計算」を通す） */
 type SavedInfo = { status: ProductStatus | null; note: string | null };
+
+/** 仕入れ判断（100点満点）：行ごとの点数と、Product Research の数字の入れ物 */
+type ScoreCtx = {
+  scoreFor: (o: ResearchRow) => BuyScore;
+  soldFor: (o: ResearchRow) => SoldData | null;
+  setSold: (o: ResearchRow, d: SoldData | null) => void;
+};
+const ScoreContext = createContext<ScoreCtx | null>(null);
+const useScore = () => useContext(ScoreContext)!;
+const SOLD_KEY = "buy-score-sold";
+
+/** 同じ eBay の検索語なら、前に入れた売れた実績を使い回す（このパソコンのブラウザに保存） */
+function useSoldStore() {
+  const [map, setMap] = useState<Record<string, SoldData>>({});
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(SOLD_KEY);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- 保存済みの値は画面を開いた後にしか読めない
+      if (raw) setMap(JSON.parse(raw));
+    } catch {}
+  }, []);
+  const set = (key: string, d: SoldData | null) =>
+    setMap((m) => {
+      const next = { ...m };
+      if (d) next[key] = d;
+      else delete next[key];
+      try {
+        // API で取れた数字は毎回取り直せるので、手入力のものだけ残す
+        const keep = Object.fromEntries(Object.entries(next).filter(([, v]) => v.source === "manual"));
+        window.localStorage.setItem(SOLD_KEY, JSON.stringify(keep));
+      } catch {}
+      return next;
+    });
+  return [map, set] as const;
+}
+
+const soldKey = (o: ResearchRow) => (o.match.query ? o.match.query.trim().toLowerCase() : null);
 
 export function AutoResearch({
   settings,
@@ -52,6 +91,42 @@ export function AutoResearch({
   const [data, setData] = useState<ResearchResponse | null>(null);
   const [pending, start] = useTransition();
   const [saved, setSaved] = useState<Map<string, SavedInfo>>(new Map());
+  const [soldMap, setSoldMap] = useSoldStore();
+  const [sortBy, setSortBy] = useState<"profit" | "score">("profit");
+  const scoreCtx = useMemo<ScoreCtx>(() => {
+    const soldFor = (o: ResearchRow) => {
+      const k = soldKey(o);
+      return k ? (soldMap[k] ?? null) : null;
+    };
+    return {
+      soldFor,
+      setSold: (o, d) => {
+        const k = soldKey(o);
+        if (k) setSoldMap(k, d);
+      },
+      scoreFor: (o) => {
+        const r = o.result;
+        const m = o.match;
+        return buyScore({
+          profitJpy: m.basisUsd == null ? null : r.profitJpy,
+          marginPct: r.marginPct,
+          basisUsd: m.basisUsd,
+          revenueJpy: r.revenueJpy,
+          breakEvenPriceUsd: r.breakEvenPriceUsd,
+          itemCondition: condition === "used" ? "used" : o.condition,
+          sold: soldFor(o),
+          competitorCount: m.method === "keyword" && data?.ebay ? data.ebay.total : m.count || null,
+          inStock: o.inStock,
+          damaged: o.damaged,
+          matchConfidence: m.confidence,
+          aiVerdict: o.ai?.verdict ?? null,
+          quantityMismatch: !!cautionsFor(o).qty,
+          targetMinProfit: settings.targetMinProfit,
+          targetMinMargin: settings.targetMinMargin,
+        });
+      },
+    };
+  }, [soldMap, setSoldMap, condition, data, settings.targetMinProfit, settings.targetMinMargin]);
   const nothingConfigured = !configured.ebay && !configured.rakuten && !configured.yahoo && !configured.amazon;
 
   const run = () =>
@@ -80,6 +155,7 @@ export function AutoResearch({
     });
 
   return (
+    <ScoreContext.Provider value={scoreCtx}>
     <div className="flex flex-col gap-5 p-6">
       {nothingConfigured && (
         <div className="flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
@@ -302,7 +378,7 @@ export function AutoResearch({
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between border-b px-4 py-3">
             <div>
-              <h2 className="text-sm font-semibold">仕入れ候補と eBay の比較（利益が大きい順）</h2>
+              <h2 className="text-sm font-semibold">仕入れ候補と eBay の比較（{sortBy === "profit" ? "利益が大きい順" : "仕入れ判断の点数が高い順"}）</h2>
               <p className="mt-0.5 text-xs text-muted-foreground">
                 仕入れ値は「商品代金＋国内送料」です。送料の金額は Yahoo!・楽天の API では取れないため、送料別の商品は概算 {yen(data.estimatedShippingJpy)}{" "}
                 で計算しています。商品ページで実際の送料を見て「送料を直す」を押すと、そのストアの送料として覚え、次回から自動で使います。
@@ -314,13 +390,28 @@ export function AutoResearch({
                 型番・セット内容が同じか、必ず「eBay で確認」から確かめてから仕入れてください。
               </p>
             </div>
-            <span className="text-right text-xs text-muted-foreground">
+            <span className="flex flex-col items-end gap-1 text-right text-xs text-muted-foreground">
+              <span className="text-[11px]">仕入れ判断の目安：<span className="font-medium text-positive">70点以上で出品OK</span>・80点以上は今すぐ出品</span>
+              <span className="inline-flex overflow-hidden rounded-md border text-[11px]">
+                {(["profit", "score"] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setSortBy(k)}
+                    className={cn("px-2 py-1", sortBy === k ? "bg-accent text-accent-foreground" : "hover:bg-muted")}
+                  >
+                    {k === "profit" ? "純利益の大きい順" : "仕入れ判断の点数が高い順"}
+                  </button>
+                ))}
+              </span>
+              <span>
               {data.offers.length} 件
               {(data.excluded > 0 || data.minPriceJpy > 0) && (
                 <span className="block text-[11px]">
                   {data.minPriceJpy > 0 ? `送料込み ${yen(data.minPriceJpy)} 未満・` : ""}除外ワード・キーワード不一致などで {data.excluded} 件を除外
                 </span>
               )}
+              </span>
             </span>
           </div>
           {data.offers.length === 0 ? (
@@ -331,6 +422,7 @@ export function AutoResearch({
                 <thead className="border-b bg-muted/40 text-[11px] text-muted-foreground">
                   <tr>
                     <th className="px-3 py-2 text-left font-medium">国内の商品</th>
+                    <th className="px-3 py-2 text-left font-medium">仕入れ判断</th>
                     <th className="px-3 py-2 text-right font-medium">仕入れ値（送料込み）</th>
                     <th className="px-3 py-2 text-left font-medium">eBay の同じ商品</th>
                     <th className="px-3 py-2 text-right font-medium">国際送料</th>
@@ -342,7 +434,14 @@ export function AutoResearch({
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {data.offers.map((o) => (
+                  {(sortBy === "profit"
+                    ? data.offers
+                    : [...data.offers].sort(
+                        (a, b) =>
+                          (scoreCtx.scoreFor(b).score === null ? -1 : scoreCtx.scoreFor(b).points) -
+                          (scoreCtx.scoreFor(a).score === null ? -1 : scoreCtx.scoreFor(a).points),
+                      )
+                  ).map((o) => (
                     <OfferRow
                       key={o.url}
                       o={o}
@@ -368,6 +467,7 @@ export function AutoResearch({
         </Card>
       )}
     </div>
+    </ScoreContext.Provider>
   );
 }
 
@@ -447,8 +547,13 @@ function PickupCard({
   const m = o.match;
   const r = o.result;
   const p = r.profitJpy;
+  const score = useScore();
   return (
     <div className="flex flex-col gap-2 rounded-lg border bg-card p-3">
+      <div className="flex items-center justify-between gap-2 border-b pb-2">
+        <BuyScoreBadge s={score.scoreFor(o)} />
+        {!score.soldFor(o) && m.query && <span className="text-[10px] text-muted-foreground">売れ行き未入力 →「過去の販売実績」から入れる</span>}
+      </div>
       <div className="flex gap-3">
         {o.imageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -525,6 +630,9 @@ function PickupCard({
             condition={condition}
             fxRate={fxRate}
             basisUsd={m.basisUsd}
+            sold={score.soldFor(o)}
+            onSold={(d) => score.setSold(o, d)}
+            score={score.scoreFor(o)}
           />
         )}
         <span className="ml-auto text-muted-foreground">{m.count}件から計算</span>
@@ -590,6 +698,10 @@ function SaveButton({
   const m = o.match;
   const sample = m.sample;
   const canSave = m.basisUsd != null;
+  const scoreCtx = useScore();
+  const sold = scoreCtx.soldFor(o);
+  const bs = scoreCtx.scoreFor(o);
+  const pace = sold ? monthlyPace(sold) : null;
   return (
     <div className={cn("flex flex-col gap-0.5", align === "end" ? "items-end" : "items-start")}>
     {saved ? (
@@ -626,14 +738,16 @@ function SaveButton({
               ebayPriceUsd: m.basisUsd!,
               ebayUrl: sample?.url || (m.query ? `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(m.query)}` : null),
               ebayImageUrl: sample?.imageUrl ?? null,
-              competitorCount: m.method === "keyword" ? (data.ebay?.jpCompetitors ?? null) : null,
+              competitorCount: sold?.activeCount ?? (m.method === "keyword" ? (data.ebay?.jpCompetitors ?? null) : null),
+              sold30d: pace === null ? null : Math.round(pace),
+              sold90d: sold && pace !== null ? (sold.periodDays === 90 ? sold.soldCount : Math.round(pace * 3)) : null,
               weightG: data.weightG,
               jan: o.jan ?? (m.method === "jan" ? m.query : null),
               ebayQuery: m.query,
               matchMethod: m.method,
               matchConfidence: m.confidence,
               ai: o.ai ? { verdict: o.ai.verdict, reason: o.ai.reason } : null,
-              memo: `自動リサーチ／eBay ${MATCH_LABEL[m.method]}${m.query ? `「${m.query}」` : ""} ${usd(m.basisUsd)}（${m.count}件・信頼度${CONFIDENCE_LABEL[m.confidence]}）${o.ai ? `／AI：${o.ai.reason}` : ""}${o.shippingEstimated ? `／国内送料は概算 ${yen(o.shippingUsedJpy)}（要確認）` : ""}${o.damaged ? "／訳あり・箱傷みの可能性" : ""}${cautionsFor(o).qty ? `／${cautionsFor(o).qty}` : ""}`,
+              memo: `自動リサーチ／eBay ${MATCH_LABEL[m.method]}${m.query ? `「${m.query}」` : ""} ${usd(m.basisUsd)}（${m.count}件・信頼度${CONFIDENCE_LABEL[m.confidence]}）${o.ai ? `／AI：${o.ai.reason}` : ""}${o.shippingEstimated ? `／国内送料は概算 ${yen(o.shippingUsedJpy)}（要確認）` : ""}${o.damaged ? "／訳あり・箱傷みの可能性" : ""}${bs.score !== null ? `／仕入れ判断 ${bs.points}点（${bs.label}）` : ""}${sold ? `／売れた実績 ${sold.periodDays}日で${sold.soldCount}個${sold.avgPriceUsd != null ? `・平均 ${usd(sold.avgPriceUsd)}${sold.avgShippingUsd ? `＋送料 ${usd(sold.avgShippingUsd)}` : ""}` : ""}（${sold.condition === "new" ? "新品" : sold.condition === "used" ? "中古" : "状態指定なし"}）` : ""}${cautionsFor(o).qty ? `／${cautionsFor(o).qty}` : ""}`,
             });
             if (res.error) setError(res.error);
             else onSaved({ status: res.status ?? null, note: res.note ?? null });
@@ -763,6 +877,7 @@ function OfferRow({
   onSaved: (info: SavedInfo) => void;
   onRowsUpdated: (rows: ResearchRow[]) => void;
 }) {
+  const score = useScore();
   const [shipEdit, setShipEdit] = useState<string | null>(null);
   const [showFlow, setShowFlow] = useState(false);
   const [shipPending, startShip] = useTransition();
@@ -829,6 +944,9 @@ function OfferRow({
             <Cautions o={o} />
           </div>
         </div>
+      </td>
+      <td className="px-3 py-2.5 align-top">
+        <BuyScoreBadge s={score.scoreFor(o)} size="sm" />
       </td>
       <td className="px-3 py-2.5 text-right whitespace-nowrap">
         <div className="font-mono font-medium tabular-nums">{yen(o.totalCostJpy)}</div>
@@ -911,6 +1029,9 @@ function OfferRow({
                 condition={condition}
                 fxRate={fxRate}
                 basisUsd={m.basisUsd}
+                sold={score.soldFor(o)}
+                onSold={(d) => score.setSold(o, d)}
+                score={score.scoreFor(o)}
               />
             )}
           </div>
@@ -957,7 +1078,7 @@ function OfferRow({
     </tr>
     {showFlow && canSave && (
       <tr className="bg-muted/20">
-        <td colSpan={9} className="px-3 py-3">
+        <td colSpan={10} className="px-3 py-3">
           <div className="mx-auto max-w-xl">
             <div className="mb-2 text-xs font-medium">お金の流れ（この商品 1 個が売れた場合）</div>
             <ProfitBreakdown r={r} payoneerRate={payoneerRate} />

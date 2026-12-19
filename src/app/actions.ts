@@ -391,6 +391,9 @@ export type SaveResearchItemInput = {
   ebayUrl: string | null;
   ebayImageUrl: string | null;
   competitorCount: number | null;
+  /** 売れた実績（仕入れ判断で入れた数字から。ひと月・90日あたりに直した数） */
+  sold30d?: number | null;
+  sold90d?: number | null;
   weightG: number;
   memo: string;
   jan?: string | null;
@@ -424,6 +427,8 @@ export async function saveResearchItem(
   set("ebayUrl", i.ebayUrl);
   set("ebayImageUrl", i.ebayImageUrl);
   set("competitorCount", i.competitorCount);
+  set("sold30d", i.sold30d ?? null);
+  set("sold90d", i.sold90d ?? null);
   set("weightG", i.weightG);
   set("memo", i.memo);
   set("jan", i.jan ?? null);

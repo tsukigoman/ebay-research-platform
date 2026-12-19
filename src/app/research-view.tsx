@@ -17,6 +17,7 @@ import type { ProductPipelineInfo, StepSummary } from "@/lib/pipeline";
 import { ACTOR_LABEL, STATUS_FLOW, STATUS_OWNER, type ProductStatus, type StatusActor } from "@/lib/status";
 import { PageHeader } from "@/components/page-header";
 import { ProductForm, emptyForm, formFromRow } from "@/components/product-form";
+import { BuyScoreBadge, BuyScoreDetail } from "@/components/buy-score";
 import { ListingPanel, type DraftView } from "@/components/listing-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,17 @@ const columns = helper.columns([
     header: "商品",
     sortFn: "alphanumeric",
     cell: ({ row }) => <ProductCell r={row.original} />,
+  }),
+  helper.accessor((r) => (r.buyScore.score === null ? undefined : r.buyScore.points), {
+    id: "buyScore",
+    header: "仕入れ判断",
+    sortDescFirst: true,
+    sortUndefined: "last",
+    cell: ({ row }) => (
+      <span onClick={(e) => e.stopPropagation()}>
+        <BuyScoreBadge s={row.original.buyScore} size="sm" />
+      </span>
+    ),
   }),
   helper.accessor((r) => r.result.profitJpy ?? undefined, {
     id: "profit",
@@ -447,6 +459,9 @@ export function ResearchView({
                 price={yen(selected.source.priceJpy)}
               />
             </div>
+            <section className="rounded-lg border p-4 text-xs">
+              <BuyScoreDetail s={selected.buyScore} />
+            </section>
             <div className="grid grid-cols-3 gap-3 text-xs">
               <Mini label="30日販売" value={intFmt(selected.ebay.sold30d)} />
               <Mini label="90日販売" value={intFmt(selected.ebay.sold90d)} />

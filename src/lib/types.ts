@@ -1,3 +1,4 @@
+import type { BuyScore } from "./buy-score";
 import type { FeeProfile, ProfitResult, ProfitSettings, ShippingTier } from "./profit";
 
 export type Platform = "rakuten" | "yahoo" | "amazon" | "mercari" | "other";
@@ -118,6 +119,8 @@ export type ProductRow = {
   };
   result: ProfitResult;
   isTarget: boolean;
+  /** 仕入れ判断（100点満点） */
+  buyScore: BuyScore;
 };
 
 /** 仕入税額控除の割合 (0〜1) */
