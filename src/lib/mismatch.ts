@@ -3,9 +3,12 @@
  *
  * 1. 付属品・周辺機器：国内の商品名が「ケース」「SSD」「専用」など付属品らしいのに、eBay 側は本体
  *    （例：Switch 2 本体の出品 ⇔ Switch 2 対応 SSD）
- * 2. 価格が安すぎる：国内の仕入れ値（送料込み）が eBay の販売価格の 30% 未満
+ * 2. 数量・セット内容：BOX ⇔ パック・バラ・シングル、1BOX ⇔ 2BOX、BOX ⇔ カートンなど（トレカで多い）
+ * 3. 価格が安すぎる：国内の仕入れ値（送料込み）が eBay の販売価格の 30% 未満
  *    （まともな商品なら、ここまでの差はまずない。付属品・ソフト・1パックなど別の商品のことが多い）
  */
+
+import { compareQuantity } from "./quantity";
 
 // 付属品・周辺機器・中身なしを表す語（日本語の商品名）
 const JP_ACCESSORY =
@@ -36,7 +39,20 @@ export function tooCheap(costJpy: number, ebayUsd: number | null, fxRate: number
   return `仕入れ値が eBay の販売価格の ${Math.round(ratio * 100)}% しかありません。付属品・ソフト・小分けなど別の商品の可能性が高いです`;
 }
 
-/** 2つのルールをまとめて確認（最初に見つかった理由） */
-export function ruleMismatch(o: { jpTitle: string; costJpy: number; ebayTitles: string[]; ebayUsd: number | null; fxRate: number }): string | null {
-  return accessoryMismatch(o.jpTitle, o.ebayTitles) ?? tooCheap(o.costJpy, o.ebayUsd, o.fxRate);
+/** BOX とパック・バラなど、数量・セット内容が違うとき、その理由（違わなければ null） */
+export function packMismatch(jpTitle: string, ebayTitles: string[]): string | null {
+  return compareQuantity(jpTitle, ebayTitles)?.message ?? null;
+}
+
+/** ルールをまとめて確認（最初に見つかった理由）。価格が分からないときは価格のルールは使わない */
+export function ruleMismatch(o: {
+  jpTitle: string;
+  costJpy: number;
+  ebayTitles: string[];
+  ebayUsd: number | null;
+  fxRate: number;
+}): string | null {
+  return (
+    accessoryMismatch(o.jpTitle, o.ebayTitles) ?? packMismatch(o.jpTitle, o.ebayTitles) ?? tooCheap(o.costJpy, o.ebayUsd, o.fxRate)
+  );
 }

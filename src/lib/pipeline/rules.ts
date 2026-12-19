@@ -4,7 +4,7 @@
 import type { ProductStatus } from "../status";
 
 export type Verdict = "same" | "different" | "unsure";
-export type VerifyMethod = "jan" | "ai" | "manual";
+export type VerifyMethod = "jan" | "ai" | "manual" | "rule";
 
 export type VerifyInput = {
   matchMethod: string | null;
@@ -34,7 +34,7 @@ export function decideWithoutAi(p: VerifyInput): { verdict: Verdict; method: Ver
 
 /** AI にまだ確認させていない商品か（同じ商品を何度も AI に聞いて料金がかさむのを防ぐ） */
 export function needsAi(p: VerifyInput): boolean {
-  return !!p.ebayQuery && !p.history.some((h) => h.method === "ai");
+  return !!p.ebayQuery && !p.history.some((h) => h.method === "ai" || h.method === "rule");
 }
 
 /** 検証結果から次の状態を決める（unsure なら候補のまま） */

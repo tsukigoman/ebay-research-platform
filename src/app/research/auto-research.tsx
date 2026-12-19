@@ -119,7 +119,7 @@ export function AutoResearch({
           damaged: o.damaged,
           matchConfidence: m.confidence,
           aiVerdict: o.ai?.verdict ?? null,
-          quantityMismatch: !!cautionsFor(o).qty,
+          quantityMismatch: !!cautionsFor(o).qty || !!o.mismatch,
           mismatch: o.mismatch ?? null,
           targetMinProfit: settings.targetMinProfit,
           targetMinMargin: settings.targetMinMargin,
@@ -654,7 +654,8 @@ function cautionsFor(o: ResearchRow): { qty: string | null; margin: string | nul
     o.match.basisUsd != null && mg != null && mg >= SUSPICIOUS_MARGIN_PCT
       ? `利益率 ${mg.toFixed(1)}% は高すぎるかもしれません。数量・セット内容・言語版が同じか必ず確認してください`
       : null;
-  return { qty, margin, mismatch: o.mismatch ?? null };
+  // 数量違いが「別の商品」の理由になっているときは、同じ注意を2回出さない
+  return { qty: qty && qty === o.mismatch ? null : qty, margin, mismatch: o.mismatch ?? null };
 }
 
 function Cautions({ o }: { o: ResearchRow }) {

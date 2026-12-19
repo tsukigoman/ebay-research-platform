@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accessoryMismatch, ruleMismatch, tooCheap } from "./mismatch";
+import { accessoryMismatch, packMismatch, ruleMismatch, tooCheap } from "./mismatch";
 
 describe("accessoryMismatch（付属品・周辺機器の取り違え）", () => {
   it("本体の出品に SSD は別の商品", () => {
@@ -42,5 +42,23 @@ describe("ruleMismatch", () => {
   it("どちらかに当たれば理由を返す", () => {
     expect(ruleMismatch({ jpTitle: "ポケモンカード BOX", costJpy: 3000, ebayTitles: ["Pokemon Box"], ebayUsd: 100, fxRate: 150 })).toContain("20%");
     expect(ruleMismatch({ jpTitle: "ポケモンカード BOX", costJpy: 9000, ebayTitles: ["Pokemon Box"], ebayUsd: 100, fxRate: 150 })).toBeNull();
+  });
+});
+
+describe("packMismatch（BOX とバラ・パック）", () => {
+  it("BOX の出品にバラ・シングル・パックは別の商品", () => {
+    const box = ["Pokemon Card Mega Aura Seeker Booster Box M7 Japanese Sealed"];
+    expect(packMismatch("ポケモンカード メガオーラシーカー バラ 5パック", box)).not.toBeNull();
+    expect(packMismatch("ポケモンカード メガオーラシーカー 拡張パック", box)).not.toBeNull();
+    expect(packMismatch("ピカチュウex SAR シングル", box)).not.toBeNull();
+  });
+  it("鑑定済み1枚の出品に BOX は別の商品", () => {
+    expect(packMismatch("ポケモンカード VSTARユニバース BOX シュリンク付き", ["Pikachu VMAX PSA 10 s12a Japanese"])).not.toBeNull();
+  });
+  it("BOX どうしは同じ（中身の「30パック入り」は数えない）", () => {
+    expect(packMismatch("ポケモンカード VSTARユニバース BOX 10パック入り シュリンク付き", ["Pokemon VSTAR Universe s12a Booster Box Japanese"])).toBeNull();
+  });
+  it("1BOX と 2BOX は別", () => {
+    expect(packMismatch("ワンピースカード 2BOX セット", ["One Piece Card Booster Box OP-07 Japanese"])).not.toBeNull();
   });
 });
