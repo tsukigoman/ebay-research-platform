@@ -1,10 +1,11 @@
 /**
- * 日本発の売れ筋ベスト50（画面からも使う純粋な関数とジャンルの定義）
+ * 日本発の売れ筋ベスト20（画面からも使う純粋な関数とジャンルの定義）
  *
  * 1. ジャンルごとに eBay（US）で「日本から発送」の出品を検索（Browse API・公式）
  * 2. 出品の詳細（getItem）で「その出品でこれまでに売れた数」と「出品日」を取り、ひと月あたりの販売ペースを出す
- * 3. 販売ペースの速い順に、全ジャンル合わせて上位50件を選ぶ
+ * 3. 販売ペースの速い順に、全ジャンル合わせて上位20件を選ぶ
  * 4. JAN・型番（なければ AI が作った日本語の検索語）で楽天・Yahoo! の仕入れ値を探し、純利益と仕入れ判断（100点満点）を出す
+ * 5. AI の二重チェック（JAN 完全一致は不要・出品OKになりそうなものだけ2人目も確認）で、別の商品の取り違えを防ぐ
  * eBay の画面を自動で読み取る（スクレイピング）のは規約違反なので行わない。
  */
 import { buyScore, type BuyScore, type Cond } from "./buy-score";
@@ -37,7 +38,7 @@ export const GENRES: Genre[] = [
 export const GENRE_LABEL: Record<string, string> = Object.fromEntries(GENRES.map((g) => [g.id, g.label]));
 
 /** ベスト何件まで */
-export const BEST_COUNT = 50;
+export const BEST_COUNT = 20;
 /** 1ジャンルで売れた数を調べる出品数（eBay API の回数を使いすぎないため） */
 export const DETAIL_PER_GENRE = 25;
 
@@ -79,7 +80,12 @@ export type BestsellerItem = {
   matchConfidence: MatchConfidence;
   source: BestsellerSource | null;
   /** 2人の AI（調査員と検証役）の判定。AI でチェックしていなければ null（古い保存データにはない） */
-  ai?: { verdict: "same" | "different" | "unsure" | "error"; reason: string } | null;
+  ai?: {
+    verdict: "same" | "different" | "unsure" | "error";
+    reason: string;
+    /** 確かめた AI の人数（0 = JAN 完全一致で AI なし、1 = 調査員だけ、2 = 調査員と検証役） */
+    checks?: number;
+  } | null;
   /** AI が「同じ商品とは言えない」とした、いちばん安い候補（参考に画面に出す） */
   rejectedSource?: BestsellerSource | null;
   /** 同じ商品（JAN・型番）の eBay の出品数（分からなければ null） */
@@ -102,6 +108,8 @@ export type BestsellerRun = {
   weightG: number;
   /** AI の二重チェックをした件数（古い保存データにはない） */
   aiChecked?: number;
+  /** AI を呼んだ回数（料金の目安。古い保存データにはない） */
+  aiCalls?: number;
 };
 
 /** eBay の商品状態の文字から新品・中古 */

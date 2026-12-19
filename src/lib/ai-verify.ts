@@ -5,6 +5,8 @@ import "server-only";
  * - 1人目「調査員」: 型番・弾・エディション・言語・セット内容・数量・新品/中古の違いを確認
  * - 2人目「検証役」: 1人目の答えは見ずに、同じデータを「違うところはないか」という目で疑ってかかる
  * - 2人とも「同じ」と言った候補だけを同じ商品として使う（合わせ方は ai-consensus.ts）
+ * - 料金を抑えるため、まず調査員だけが判定し、「同じ」と言ったときだけ検証役を呼ぶ。
+ *   さらに呼び出し側が audit で「出品OKになりそうなときだけ」に絞れる（それ以外は調査員1人の判定）
  * - API キー（Anthropic）が設定されていないときは呼ばない
  */
 import Anthropic from "@anthropic-ai/sdk";
@@ -12,8 +14,8 @@ import type { EbayListing } from "./integrations/ebay";
 import type { JapanOffer } from "./integrations/japan";
 import { combineReviews, type AiReview, type AiVerdict } from "./ai-consensus";
 
-import { AI_MODELS, DEFAULT_AI_MODEL, type AiModelId } from "./ai-models";
-export { AI_MODELS, DEFAULT_AI_MODEL, type AiModelId };
+import { AI_MODELS, DEFAULT_AI_MODEL, VERIFY_MODEL, type AiModelId } from "./ai-models";
+export { AI_MODELS, DEFAULT_AI_MODEL, VERIFY_MODEL, type AiModelId };
 export type { AiVerdict, AiReview };
 
 /** 1回に比べる候補の数 */
@@ -99,9 +101,30 @@ async function review(opts: {
   }
 }
 
-/** 調査員と検証役が同時に（互いの答えを見ずに）判定し、結果を合わせる */
-async function doubleCheck(opts: { apiKey: string; model: AiModelId; text: string; candidates: number }): Promise<AiVerdict> {
-  const [a, b] = await Promise.all([review({ ...opts, role: "investigator" }), review({ ...opts, role: "auditor" })]);
+/** 検証役を呼ぶかどうか（調査員が「同じ」と言った候補の番号を受け取る）。false なら調査員1人の判定で決める */
+export type AuditGate = (sameIndices: number[]) => boolean;
+
+/**
+ * 調査員が判定し、「同じ」と言ったときだけ検証役が（調査員の答えを見ずに）もう一度判定して結果を合わせる。
+ * 調査員が「別の商品」「判断できない」なら、検証役が何と言っても「同じ」にはならないので呼ばない
+ */
+async function doubleCheck(opts: {
+  apiKey: string;
+  model: AiModelId;
+  text: string;
+  candidates: number;
+  audit?: AuditGate;
+}): Promise<AiVerdict> {
+  const a = await review({ ...opts, role: "investigator" });
+  const solo = (note: string): AiVerdict => ({
+    verdict: a.verdict,
+    reason: `調査員：${a.reason}${note}`,
+    sameIndices: a.sameIndices,
+    reviews: [a],
+  });
+  if (a.verdict !== "same") return solo("");
+  if (opts.audit && !opts.audit(a.sameIndices)) return solo("（出品OKの見込みが低いため、検証役のチェックは省略）");
+  const b = await review({ ...opts, role: "auditor" });
   return combineReviews(a, b);
 }
 
@@ -114,6 +137,7 @@ export async function verifyMatch(opts: {
   jp: { title: string; priceJpy: number; condition: "new" | "used"; shop: string | null; jan?: string | null };
   listings: EbayListing[];
   fxRate?: number;
+  audit?: AuditGate;
 }): Promise<AiVerdict> {
   const listings = opts.listings.slice(0, MAX_CANDIDATES);
   if (!listings.length) return { verdict: "unsure", reason: "比べる eBay の出品がありません", sameIndices: [] };
@@ -134,7 +158,7 @@ export async function verifyMatch(opts: {
   ]
     .filter((x) => x !== null)
     .join("\n");
-  return doubleCheck({ apiKey: opts.apiKey, model: opts.model, text, candidates: listings.length });
+  return doubleCheck({ apiKey: opts.apiKey, model: opts.model, text, candidates: listings.length, audit: opts.audit });
 }
 
 /** eBay の売れ筋 → 国内の仕入れ先候補（売れ筋ベスト50） */
@@ -151,6 +175,7 @@ export async function verifySources(opts: {
   };
   offers: Pick<JapanOffer, "title" | "priceJpy" | "shop" | "condition" | "platform">[];
   fxRate?: number;
+  audit?: AuditGate;
 }): Promise<AiVerdict> {
   const offers = opts.offers.slice(0, MAX_CANDIDATES);
   if (!offers.length) return { verdict: "unsure", reason: "比べる国内の商品がありません", sameIndices: [] };
@@ -173,5 +198,5 @@ export async function verifySources(opts: {
   ]
     .filter((x) => x !== null)
     .join("\n");
-  return doubleCheck({ apiKey: opts.apiKey, model: opts.model, text, candidates: offers.length });
+  return doubleCheck({ apiKey: opts.apiKey, model: opts.model, text, candidates: offers.length, audit: opts.audit });
 }

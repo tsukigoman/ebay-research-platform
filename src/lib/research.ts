@@ -1,5 +1,5 @@
 import "server-only";
-import { AI_MODELS, DEFAULT_AI_MODEL, verifyMatch, type AiModelId, type AiVerdict } from "./ai-verify";
+import { VERIFY_MODEL, verifyMatch, type AiVerdict } from "./ai-verify";
 import { getCredentials } from "./credentials";
 import { getStoreShippingMap, lookupStoreShipping } from "./store-shipping";
 import { getSettingsBundle } from "./data";
@@ -389,8 +389,16 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
   if (input.aiVerify && !aiReady)
     errors.push("AI の二重チェックには Anthropic の API キーが必要です（設定画面の「AI 調査員」）");
   if (input.aiVerify && aiReady) {
-    const model = (AI_MODELS.find((m) => m.id === settings.aiVerifyModel)?.id ?? DEFAULT_AI_MODEL) as AiModelId;
-    const targets = rows.filter((r) => r.match.listings.length > 0 && r.match.method !== "manual").slice(0, MATCH_LIMIT);
+    // 料金を抑えるため：JAN で一致したものは AI を使わない。判定は安い Haiku。
+    // 検証役（2人目）は、調査員の選んだ出品で利益の目標を満たしそうなときだけ呼ぶ
+    const sameMatch = (r: ResearchRow, idx: number[]): EbayMatch => {
+      const same = idx.map((k) => r.match.listings[k]).filter(Boolean);
+      const m = marketFrom(same, settings.ebayPriceBasis);
+      return { ...r.match, basisUsd: m.basisUsd ?? r.match.basisUsd, count: same.length, sample: same[0] ?? r.match.sample, listings: same };
+    };
+    const targets = rows
+      .filter((r) => r.match.listings.length > 0 && r.match.method !== "manual" && r.match.method !== "jan")
+      .slice(0, MATCH_LIMIT);
     const verdicts = new Map<ResearchRow, AiVerdict>();
     for (let i = 0; i < targets.length; i += 4) {
       const batch = targets.slice(i, i + 4);
@@ -398,10 +406,14 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
         batch.map((r) =>
           verifyMatch({
             apiKey: c.anthropicApiKey!,
-            model,
+            model: VERIFY_MODEL,
             jp: { title: r.title, priceJpy: r.priceJpy, condition: r.condition, shop: r.shop, jan: r.jan },
             listings: r.match.listings,
             fxRate: settings.fxRate,
+            audit: (idx) => {
+              const res = buildRow(r, sameMatch(r, idx)).result;
+              return (res.profitJpy ?? -Infinity) >= settings.targetMinProfit && (res.marginPct ?? -Infinity) >= settings.targetMinMargin;
+            },
           }),
         ),
       );
@@ -415,18 +427,7 @@ export async function runResearch(input: ResearchInput): Promise<ResearchRespons
         const v = verdicts.get(r);
         if (!v) return r;
         // 同じ商品と判定された出品だけで eBay 価格を計算し直す
-        if (v.verdict === "same") {
-          const same = v.sameIndices.map((k) => r.match.listings[k]).filter(Boolean);
-          const m = marketFrom(same, settings.ebayPriceBasis);
-          const match: EbayMatch = {
-            ...r.match,
-            basisUsd: m.basisUsd ?? r.match.basisUsd,
-            count: same.length,
-            sample: same[0] ?? r.match.sample,
-            listings: same,
-          };
-          return buildRow(r, match, v);
-        }
+        if (v.verdict === "same") return buildRow(r, sameMatch(r, v.sameIndices), v);
         return buildRow(r, r.match, v);
       }),
     );

@@ -1,6 +1,6 @@
 import "server-only";
 /**
- * 日本発の売れ筋ベスト50（流れは bestseller-rules.ts の先頭を参照）
+ * 日本発の売れ筋ベスト20（流れは bestseller-rules.ts の先頭を参照）
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { desc } from "drizzle-orm";
@@ -10,7 +10,8 @@ import { db, schema } from "./db";
 import { getEbayItem, getEbayToken, searchEbay, type EbayItemSales, type EbayListing } from "./integrations/ebay";
 import { hasExcludedWord, matchesAllWords, searchRakuten, searchYahoo, type JapanOffer } from "./integrations/japan";
 import { titleHasModel } from "./matching";
-import { AI_MODELS, DEFAULT_AI_MODEL, MAX_CANDIDATES, verifySources, type AiModelId } from "./ai-verify";
+import { MAX_CANDIDATES, VERIFY_MODEL, verifySources } from "./ai-verify";
+import { LISTING_LINE } from "./buy-score";
 import { calculateProfit } from "./profit";
 import { FALLBACK_MIN_PRICE_JPY, looksDamaged } from "./research";
 import { getStoreShippingMap, lookupStoreShipping } from "./store-shipping";
@@ -24,6 +25,7 @@ import {
   sortSources,
   condFrom,
   rankBestsellers,
+  scoreBestseller,
   usableGtin,
   usableModel,
   type BestsellerItem,
@@ -290,59 +292,20 @@ export async function runBestsellers(input: BestsellerInput): Promise<Bestseller
   );
   if (platformErrors) errors.push(`国内の検索が ${platformErrors} 回失敗しました（API キーや回数制限を確認してください）`);
 
-  // ---- 4.5 AI の二重チェック：調査員と検証役の2人とも「同じ商品」と言った仕入れ先だけを使う ----
-  if (input.aiVerify) {
-    if (!c.anthropicApiKey) errors.push("AI の二重チェックには Anthropic の API キーが必要です（設定画面の「AI 調査員」）");
-    else {
-      const model = (AI_MODELS.find((m) => m.id === settings.aiVerifyModel)?.id ?? DEFAULT_AI_MODEL) as AiModelId;
-      const targets = best.filter((b) => (found.get(b)?.length ?? 0) > 0);
-      let failed: string | null = null;
-      await inBatches(targets, 4, async (b) => {
-        const pairs = found.get(b)!.slice(0, MAX_CANDIDATES);
-        const v = await verifySources({
-          apiKey: c.anthropicApiKey!,
-          model,
-          ebay: {
-            title: b.title,
-            priceUsd: b.priceUsd + b.shippingUsd,
-            condition: b.condition === "used" ? "used" : "new",
-            gtin: b.gtin,
-            mpn: b.mpn,
-            brand: b.brand,
-          },
-          offers: pairs.map((p) => p.offer),
-          fxRate: settings.fxRate,
-        });
-        b.ai = { verdict: v.verdict, reason: v.reason };
-        if (v.verdict === "error") {
-          failed ??= v.reason;
-          return; // AI が使えなかったときはルールの結果のまま（画面に「未確認」と出す）
-        }
-        if (v.verdict === "same") {
-          b.source = cheapestSource(v.sameIndices.map((k) => pairs[k].source));
-          b.matchConfidence = b.matchMethod === "ai" ? "mid" : "high";
-          b.rejectedSource = null;
-        } else {
-          b.rejectedSource = pairs[0].source;
-          b.source = null;
-        }
-      });
-      base.aiChecked = targets.length;
-      if (failed) errors.push(failed);
-    }
-  }
-
-  // ---- 5. 利益計算 ----
+  // ---- 4.5 AI の二重チェック（料金を抑えるため、必要なものだけ） ----
+  // - JAN コードが完全に一致した仕入れ先があれば AI は使わない
+  // - それ以外は Haiku の調査員が判定し、「同じ」で出品OK（70点以上）になりそうなときだけ検証役も確かめる
+  // - 同じ商品と言えなかった候補は仕入れ先にしない（点数をつけない）
   const fee = bundle.feeProfiles.find((f) => f.id === settings.defaultFeeProfileId) ?? bundle.feeProfiles[0];
   const svc = bundle.shippingServices.find((s) => s.id === settings.defaultShippingServiceId) ?? bundle.shippingServices[0];
-  for (const b of best) {
-    if (!b.source) continue;
+  const withProfit = (b: BestsellerItem, source: BestsellerSource | null): BestsellerItem => {
+    if (!source) return { ...b, source, profitJpy: null, marginPct: null, revenueJpy: null, breakEvenPriceUsd: null };
     const r = calculateProfit(
       {
         priceUsd: b.priceUsd + b.shippingUsd,
         shippingChargedUsd: 0,
-        sourcePriceJpy: b.source.priceJpy,
-        domesticShippingJpy: b.source.shippingJpy,
+        sourcePriceJpy: source.priceJpy,
+        domesticShippingJpy: source.shippingJpy,
         weightG,
         lengthCm: 0,
         widthCm: 0,
@@ -353,11 +316,69 @@ export async function runBestsellers(input: BestsellerInput): Promise<Bestseller
       settings,
       svc?.tiers ?? [],
     );
-    b.profitJpy = r.profitJpy;
-    b.marginPct = r.marginPct;
-    b.revenueJpy = r.revenueJpy;
-    b.breakEvenPriceUsd = r.breakEvenPriceUsd;
+    return { ...b, source, profitJpy: r.profitJpy, marginPct: r.marginPct, revenueJpy: r.revenueJpy, breakEvenPriceUsd: r.breakEvenPriceUsd };
+  };
+
+  if (input.aiVerify) {
+    const targets: BestsellerItem[] = [];
+    for (const b of best) {
+      const pairs = found.get(b) ?? [];
+      if (!pairs.length) continue;
+      const exact = b.matchMethod === "jan" ? pairs.filter((p) => p.offer.jan === b.jpQuery) : [];
+      if (exact.length) {
+        b.source = exact[0].source;
+        b.ai = { verdict: "same", reason: "JAN コードが完全に一致したため、AI は使っていません", checks: 0 };
+      } else targets.push(b);
+    }
+    if (targets.length && !c.anthropicApiKey)
+      errors.push("AI の二重チェックには Anthropic の API キーが必要です（設定画面の「AI 調査員」）");
+    else if (targets.length) {
+      let failed: string | null = null;
+      let calls = 0;
+      await inBatches(targets, 4, async (b) => {
+        const pairs = found.get(b)!.slice(0, MAX_CANDIDATES);
+        const pick = (idx: number[]) => cheapestSource(idx.map((k) => pairs[k]?.source).filter((x): x is BestsellerSource => !!x));
+        const v = await verifySources({
+          apiKey: c.anthropicApiKey!,
+          model: VERIFY_MODEL,
+          ebay: {
+            title: b.title,
+            priceUsd: b.priceUsd + b.shippingUsd,
+            condition: b.condition === "used" ? "used" : "new",
+            gtin: b.gtin,
+            mpn: b.mpn,
+            brand: b.brand,
+          },
+          offers: pairs.map((p) => p.offer),
+          fxRate: settings.fxRate,
+          // 調査員の選んだ仕入れ先で出品OK（70点以上）になりそうなときだけ、検証役も呼ぶ
+          audit: (idx) =>
+            scoreBestseller({ ...withProfit(b, pick(idx)), ai: { verdict: "same", reason: "" } }, settings).points >= LISTING_LINE,
+        });
+        const checks = v.reviews?.length ?? 0;
+        calls += checks;
+        b.ai = { verdict: v.verdict, reason: v.reason, checks };
+        if (v.verdict === "error") {
+          failed ??= v.reason;
+          return; // AI が使えなかったときはルールの結果のまま（画面に「未確認」と出す）
+        }
+        if (v.verdict === "same") {
+          b.source = pick(v.sameIndices);
+          b.matchConfidence = b.matchMethod === "ai" ? "mid" : "high";
+          b.rejectedSource = null;
+        } else {
+          b.rejectedSource = pairs[0].source;
+          b.source = null;
+        }
+      });
+      base.aiChecked = targets.length;
+      base.aiCalls = calls;
+      if (failed) errors.push(failed);
+    }
   }
+
+  // ---- 5. 利益計算 ----
+  best.forEach((b, i) => (best[i] = withProfit(b, b.source)));
 
   base.items = best;
   return save(base);
@@ -369,7 +390,7 @@ function save(run: BestsellerRun): BestsellerRun {
 }
 
 /**
- * eBay の英語タイトルから、楽天・Yahoo! で同じ商品を探す日本語の検索語を AI に作らせる（50件まとめて1回）。
+ * eBay の英語タイトルから、楽天・Yahoo! で同じ商品を探す日本語の検索語を AI に作らせる（まとめて1回）。
  * いちばん安いモデル（Haiku）を使う。
  */
 async function japaneseKeywords(apiKey: string, items: BestsellerItem[]): Promise<(string | null)[]> {

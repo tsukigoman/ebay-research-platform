@@ -85,13 +85,13 @@ export async function runVerifyStep(opts: { productIds?: number[]; useAi: boolea
     aiLeft--;
     s.aiChecked++;
     const { searchEbay } = await import("../integrations/ebay");
-    const { verifyMatch } = await import("../ai-verify");
+    const { verifyMatch, VERIFY_MODEL } = await import("../ai-verify");
     try {
       const listings = (await searchEbay({ token: ai.token, query: p.ebayQuery!, condition: p.condition, limit: 5 })).listings;
       const offer = db.select().from(schema.sourceOffers).where(eq(schema.sourceOffers.productId, p.id)).get();
       const r = await verifyMatch({
         apiKey: ai.apiKey,
-        model: ai.model,
+        model: VERIFY_MODEL,
         jp: { title: p.title, priceJpy: offer?.priceJpy ?? 0, condition: p.condition, shop: null, jan: p.jan },
         listings,
         fxRate: getSettingsBundle().settings.fxRate,
@@ -101,7 +101,7 @@ export async function runVerifyStep(opts: { productIds?: number[]; useAi: boolea
         s.needsReview++;
         continue;
       }
-      recordVerification(p.id, { verdict: r.verdict, method: "ai", reason: r.reason, model: ai.model });
+      recordVerification(p.id, { verdict: r.verdict, method: "ai", reason: r.reason, model: VERIFY_MODEL });
       applyVerdict(p.id, r.verdict, `AI：${r.reason}`, s);
     } catch (e) {
       s.errors.push(e instanceof Error ? e.message : "eBay の検索に失敗しました");

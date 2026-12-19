@@ -16,7 +16,7 @@ import type { ResearchResponse, ResearchRow } from "@/lib/research";
 import { CONFIDENCE_LABEL, MATCH_LABEL } from "@/lib/matching";
 import { pickSameProducts } from "@/lib/pickup";
 import { compareQuantity, SUSPICIOUS_MARGIN_PCT } from "@/lib/quantity";
-import { AI_MODELS } from "@/lib/ai-models";
+import { VERIFY_YEN_PER_CALL } from "@/lib/ai-models";
 import type { AiVerdict } from "@/lib/ai-verify";
 import type { AppSettings } from "@/lib/types";
 import { cn, intFmt, pctFmt, usd, yen } from "@/lib/utils";
@@ -87,7 +87,6 @@ export function AutoResearch({
   // AI の二重チェックは料金がかかるので、毎回オフから始めて確認してからオンにする
   const [aiVerify, setAiVerify] = useState(false);
   const [aiConfirm, setAiConfirm] = useState(false);
-  const aiModel = AI_MODELS.find((x) => x.id === settings.aiVerifyModel) ?? AI_MODELS[0];
   const [data, setData] = useState<ResearchResponse | null>(null);
   const [pending, start] = useTransition();
   const [saved, setSaved] = useState<Map<string, SavedInfo>>(new Map());
@@ -299,9 +298,10 @@ export function AutoResearch({
               >
                 <p className="font-semibold">AI 二重チェックをオンにすると料金がかかります</p>
                 <p className="mt-1 text-xs leading-relaxed">
-                  リサーチ1回につき最大20件を、2人の AI（調査員と検証役・{aiModel.label.split("（")[0]}）がそれぞれ確認し、2人とも「同じ」と言った出品だけで価格を出します。料金は1件あたり約
-                  {aiModel.yenPerCheck}円、1回のリサーチで最大 約{Math.ceil(aiModel.yenPerCheck * 20)}
-                  円です（為替や商品名の長さで変わります）。Anthropic に登録したお支払い方法に請求されます。モデルは設定画面で変えられます。
+                  リサーチ1回につき最大20件を AI（Claude Haiku・安いモデル）が確認します。JAN で一致した商品には使いません。
+                  1人目（調査員）が「同じ」と言い、利益の目標を満たしそうな商品は、2人目（検証役）も別に確認し、2人とも「同じ」と言った出品だけで価格を出します。
+                  料金は1回あたり約{VERIFY_YEN_PER_CALL}円、1回のリサーチで最大 約{Math.ceil(VERIFY_YEN_PER_CALL * 2 * 20)}
+                  円です（為替や商品名の長さで変わります）。Anthropic に登録したお支払い方法に請求されます。
                 </p>
                 <div className="mt-3 flex gap-2">
                   <Button

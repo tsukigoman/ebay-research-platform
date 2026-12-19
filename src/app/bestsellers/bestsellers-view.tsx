@@ -2,17 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
-import {
-  Check,
-  ExternalLink,
-  Flame,
-  Loader2,
-  Save,
-  Search,
-  ShieldCheck,
-  ShieldX,
-  TriangleAlert,
-} from "lucide-react";
+import { Check, ExternalLink, Flame, Loader2, Save, Search, ShieldCheck, ShieldX, TriangleAlert } from "lucide-react";
 import { runBestsellerResearch, saveResearchItem } from "@/app/actions";
 import { BuyScoreBadge } from "@/components/buy-score";
 import { Badge } from "@/components/ui/badge";
@@ -20,20 +10,10 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Field, Input, Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import {
-  GENRES,
-  GENRE_LABEL,
-  scoreBestseller,
-  type BestsellerItem,
-  type BestsellerRun,
-} from "@/lib/bestseller-rules";
-import { AI_MODELS } from "@/lib/ai-models";
+import { BEST_COUNT, GENRES, GENRE_LABEL, scoreBestseller, type BestsellerItem, type BestsellerRun } from "@/lib/bestseller-rules";
+import { VERIFY_YEN_PER_CALL } from "@/lib/ai-models";
 import { LISTING_LINE } from "@/lib/buy-score";
-import {
-  calculateProfit,
-  type FeeProfile,
-  type ShippingTier,
-} from "@/lib/profit";
+import { calculateProfit, type FeeProfile, type ShippingTier } from "@/lib/profit";
 import type { AppSettings } from "@/lib/types";
 import { cn, usd, yen } from "@/lib/utils";
 
@@ -65,26 +45,15 @@ export function BestsellersView({
   settings: AppSettings;
   fee: FeeProfile;
   tiers: ShippingTier[];
-  configured: {
-    ebay: boolean;
-    rakuten: boolean;
-    yahoo: boolean;
-    anthropic: boolean;
-  };
+  configured: { ebay: boolean; rakuten: boolean; yahoo: boolean; anthropic: boolean };
 }) {
   const [run, setRun] = useState<BestsellerRun | null>(initial);
-  const [genres, setGenres] = useState<string[]>(
-    initial?.genres.length ? initial.genres : GENRES.map((g) => g.id),
-  );
-  const [condition, setCondition] = useState<"new" | "used" | "any">(
-    initial?.condition ?? "new",
-  );
+  const [genres, setGenres] = useState<string[]>(initial?.genres.length ? initial.genres : GENRES.map((g) => g.id));
+  const [condition, setCondition] = useState<"new" | "used" | "any">(initial?.condition ?? "new");
   const [useRakuten, setUseRakuten] = useState(configured.rakuten);
   const [useYahoo, setUseYahoo] = useState(configured.yahoo);
   const [aiKeywords, setAiKeywords] = useState(configured.anthropic);
   const [aiVerify, setAiVerify] = useState(configured.anthropic);
-  const aiModel =
-    AI_MODELS.find((x) => x.id === settings.aiVerifyModel) ?? AI_MODELS[0];
   const [tab, setTab] = useState("all");
   const [sortBy, setSortBy] = useState<SortKey>("score");
   const [onlyOk, setOnlyOk] = useState(false);
@@ -137,12 +106,7 @@ export function BestsellersView({
   const rows = useMemo(() => {
     const list = (run?.items ?? []).map((raw, idx) => {
       const item = withManual(raw);
-      return {
-        item,
-        rank: idx + 1,
-        score: scoreBestseller(item, settings),
-        manual: !!manual[raw.itemId],
-      };
+      return { item, rank: idx + 1, score: scoreBestseller(item, settings), manual: !!manual[raw.itemId] };
     });
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -162,20 +126,14 @@ export function BestsellersView({
         ? b.item.perMonth - a.item.perMonth
         : sortBy === "profit"
           ? (b.item.profitJpy ?? -Infinity) - (a.item.profitJpy ?? -Infinity)
-          : (b.score.score === null ? -1 : b.score.points) -
-              (a.score.score === null ? -1 : a.score.points) ||
+          : (b.score.score === null ? -1 : b.score.points) - (a.score.score === null ? -1 : a.score.points) ||
             b.item.perMonth - a.item.perMonth,
     );
   const okCount = rows.filter((r) => r.score.points >= LISTING_LINE).length;
 
   const go = () =>
     start(async () => {
-      const r = await runBestsellerResearch({
-        genres,
-        condition,
-        useRakuten,
-        useYahoo,
-        aiKeywords: aiKeywords && configured.anthropic,
+      const r = await runBestsellerResearch({ genres, condition, useRakuten, useYahoo, aiKeywords: aiKeywords && configured.anthropic,
         aiVerify: aiVerify && configured.anthropic,
       });
       setRun(r);
@@ -183,8 +141,7 @@ export function BestsellersView({
       setTab("all");
     });
 
-  const toggleGenre = (id: string) =>
-    setGenres((g) => (g.includes(id) ? g.filter((x) => x !== id) : [...g, id]));
+  const toggleGenre = (id: string) => setGenres((g) => (g.includes(id) ? g.filter((x) => x !== id) : [...g, id]));
 
   return (
     <div className="flex flex-col gap-5 p-4 md:p-6">
@@ -193,10 +150,7 @@ export function BestsellersView({
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
           <div>
             売れ筋は eBay の公式 API で調べます。{" "}
-            <Link
-              href="/settings#api"
-              className="font-medium text-accent underline"
-            >
+            <Link href="/settings#api" className="font-medium text-accent underline">
               設定画面の「API キー」
             </Link>{" "}
             に eBay の App ID と Cert ID を入れてください。
@@ -209,18 +163,10 @@ export function BestsellersView({
           <div className="mb-2 flex items-center justify-between">
             <span className="text-sm font-medium">調べるジャンル</span>
             <span className="flex gap-2 text-xs">
-              <button
-                type="button"
-                className="text-accent hover:underline"
-                onClick={() => setGenres(GENRES.map((g) => g.id))}
-              >
+              <button type="button" className="text-accent hover:underline" onClick={() => setGenres(GENRES.map((g) => g.id))}>
                 すべて選ぶ
               </button>
-              <button
-                type="button"
-                className="text-muted-foreground hover:underline"
-                onClick={() => setGenres([])}
-              >
+              <button type="button" className="text-muted-foreground hover:underline" onClick={() => setGenres([])}>
                 すべて外す
               </button>
             </span>
@@ -236,9 +182,7 @@ export function BestsellersView({
                   aria-pressed={on}
                   className={cn(
                     "inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs transition",
-                    on
-                      ? "border-accent bg-accent/10 font-medium text-accent"
-                      : "text-muted-foreground hover:bg-muted",
+                    on ? "border-accent bg-accent/10 font-medium text-accent" : "text-muted-foreground hover:bg-muted",
                   )}
                 >
                   {on && <Check className="size-3" />}
@@ -250,10 +194,7 @@ export function BestsellersView({
         </div>
         <div className="grid gap-3 md:grid-cols-[180px_1fr_1fr_1fr]">
           <Field label="状態">
-            <Select
-              value={condition}
-              onChange={(e) => setCondition(e.target.value as typeof condition)}
-            >
+            <Select value={condition} onChange={(e) => setCondition(e.target.value as typeof condition)}>
               <option value="new">新品</option>
               <option value="used">中古</option>
               <option value="any">どちらも</option>
@@ -273,19 +214,15 @@ export function BestsellersView({
           />
           <Switch
             label="AI で日本語の検索語を作る"
-            hint={
-              configured.anthropic
-                ? "JAN・型番がない商品用。Haiku で1回 約1円"
-                : "Anthropic の API キー未設定"
-            }
+            hint={configured.anthropic ? "JAN・型番がない商品用。Haiku で1回 約1円" : "Anthropic の API キー未設定"}
             checked={aiKeywords && configured.anthropic}
             onCheckedChange={setAiKeywords}
           />
           <Switch
-            label="AI 2人で同じ商品か確かめる"
+            label="AI で同じ商品か確かめる"
             hint={
               configured.anthropic
-                ? `調査員と検証役の2人とも「同じ」と言った仕入れ先だけ出します。1件 約${aiModel.yenPerCheck}円・最大50件`
+                ? `JAN が完全に一致したものは AI なし。ほかは Haiku が確認し、出品OKになりそうなものは2人目も確認。1回 最大 約${Math.ceil(VERIFY_YEN_PER_CALL * 2 * BEST_COUNT)}円`
                 : "Anthropic の API キー未設定"
             }
             checked={aiVerify && configured.anthropic}
@@ -293,19 +230,12 @@ export function BestsellersView({
           />
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Button
-            onClick={go}
-            disabled={pending || !configured.ebay || !genres.length}
-          >
-            {pending ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <Search className="size-4" />
-            )}
-            {pending ? "調べています…（1〜3分）" : "売れ筋ベスト50を調べる"}
+          <Button onClick={go} disabled={pending || !configured.ebay || !genres.length}>
+            {pending ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
+            {pending ? "調べています…（1〜3分）" : "売れ筋ベスト20を調べる"}
           </Button>
           <p className="text-xs text-muted-foreground">
-            日本から発送している出品を、出品してから売れた数で「ひと月あたり何個売れているか」を出して上位50件を選びます。1点ものの出品は
+            日本から発送している出品を、出品してから売れた数で「ひと月あたり何個売れているか」を出して上位20件を選びます。1点ものの出品は
             eBay が売れた数を返さないため入りません。
           </p>
         </div>
@@ -315,16 +245,14 @@ export function BestsellersView({
         <>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
             <span>最終調査 {dateTime(run.ranAt)}</span>
-            <span>
-              売れた数が分かった出品 {run.checked} 件から上位 {run.items.length}{" "}
-              件
-            </span>
+            <span>売れた数が分かった出品 {run.checked} 件から上位 {run.items.length} 件</span>
             {run.aiChecked !== undefined && (
-              <span>AI 2人で確認 {run.aiChecked} 件</span>
+              <span>
+                AI で確認 {run.aiChecked} 件{run.aiCalls !== undefined && `（AI を ${run.aiCalls} 回使用・約${Math.ceil(run.aiCalls * VERIFY_YEN_PER_CALL)}円）`}
+              </span>
             )}
             <span>
-              出品OK（{LISTING_LINE}点以上）{" "}
-              <span className="font-semibold text-positive">{okCount} 件</span>
+              出品OK（{LISTING_LINE}点以上） <span className="font-semibold text-positive">{okCount} 件</span>
             </span>
           </div>
           {run.errors.length > 0 && (
@@ -340,50 +268,26 @@ export function BestsellersView({
 
           {run.items.length > 0 && (
             <Card className="overflow-hidden">
-              <div
-                className="flex flex-wrap items-center gap-1 border-b px-3 pt-2"
-                role="tablist"
-              >
-                <TabButton
-                  active={tab === "all"}
-                  onClick={() => setTab("all")}
-                  label="すべて"
-                  count={rows.length}
-                />
+              <div className="flex flex-wrap items-center gap-1 border-b px-3 pt-2" role="tablist">
+                <TabButton active={tab === "all"} onClick={() => setTab("all")} label="すべて" count={rows.length} />
                 {GENRES.filter((g) => counts.get(g.id)).map((g) => (
-                  <TabButton
-                    key={g.id}
-                    active={tab === g.id}
-                    onClick={() => setTab(g.id)}
-                    label={g.label}
-                    count={counts.get(g.id)!}
-                  />
+                  <TabButton key={g.id} active={tab === g.id} onClick={() => setTab(g.id)} label={g.label} count={counts.get(g.id)!} />
                 ))}
               </div>
               <div className="flex flex-wrap items-center gap-3 border-b px-4 py-2 text-xs">
                 <label className="flex items-center gap-1.5">
                   並び順
-                  <Select
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as SortKey)}
-                    className="h-8 w-auto text-xs"
-                  >
+                  <Select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortKey)} className="h-8 w-auto text-xs">
                     <option value="score">仕入れ判断の高い順</option>
                     <option value="pace">売れるペースの速い順</option>
                     <option value="profit">純利益の高い順</option>
                   </Select>
                 </label>
                 <label className="flex cursor-pointer items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={onlyOk}
-                    onChange={(e) => setOnlyOk(e.target.checked)}
-                  />
+                  <input type="checkbox" checked={onlyOk} onChange={(e) => setOnlyOk(e.target.checked)} />
                   出品OK（{LISTING_LINE}点以上）だけ
                 </label>
-                <span className="ml-auto text-muted-foreground">
-                  {shown.length} 件
-                </span>
+                <span className="ml-auto text-muted-foreground">{shown.length} 件</span>
               </div>
               <ul className="divide-y">
                 {shown.map((r) => (
@@ -404,11 +308,7 @@ export function BestsellersView({
                     }
                   />
                 ))}
-                {!shown.length && (
-                  <li className="px-4 py-8 text-center text-sm text-muted-foreground">
-                    条件に合う商品がありません
-                  </li>
-                )}
+                {!shown.length && <li className="px-4 py-8 text-center text-sm text-muted-foreground">条件に合う商品がありません</li>}
               </ul>
             </Card>
           )}
@@ -418,17 +318,7 @@ export function BestsellersView({
   );
 }
 
-function TabButton({
-  active,
-  onClick,
-  label,
-  count,
-}: {
-  active: boolean;
-  onClick: () => void;
-  label: string;
-  count: number;
-}) {
+function TabButton({ active, onClick, label, count }: { active: boolean; onClick: () => void; label: string; count: number }) {
   return (
     <button
       type="button"
@@ -437,15 +327,11 @@ function TabButton({
       onClick={onClick}
       className={cn(
         "-mb-px rounded-t-md border-b-2 px-3 py-2 text-sm transition",
-        active
-          ? "border-accent font-medium text-foreground"
-          : "border-transparent text-muted-foreground hover:text-foreground",
+        active ? "border-accent font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
       )}
     >
       {label}
-      <span className="ml-1 text-[11px] text-muted-foreground tabular-nums">
-        {count}
-      </span>
+      <span className="ml-1 text-[11px] text-muted-foreground tabular-nums">{count}</span>
     </button>
   );
 }
@@ -467,9 +353,7 @@ function BestsellerRow({
 }) {
   const [editing, setEditing] = useState(false);
   const [price, setPrice] = useState(i.source ? String(i.source.priceJpy) : "");
-  const [ship, setShip] = useState(
-    i.source ? String(i.source.shippingJpy) : "0",
-  );
+  const [ship, setShip] = useState(i.source ? String(i.source.shippingJpy) : "0");
   const [saving, startSave] = useTransition();
   const [saved, setSaved] = useState<string | null>(null);
   const s = i.source;
@@ -494,60 +378,35 @@ function BestsellerRow({
         sold30d: Math.round(i.perMonth),
         sold90d: Math.round(i.perMonth * 3),
         weightG,
-        memo: `売れ筋ベスト50（${GENRE_LABEL[i.genre] ?? i.genre}）から保存。eBay の出品で ${i.listedDays} 日に ${i.soldQuantity} 個売れた`,
+        memo: `売れ筋ベスト20（${GENRE_LABEL[i.genre] ?? i.genre}）から保存。eBay の出品で ${i.listedDays} 日に ${i.soldQuantity} 個売れた`,
         jan: i.gtin,
         ebayQuery: i.jpQuery,
-        matchMethod:
-          i.matchMethod === "jan"
-            ? "jan"
-            : i.matchMethod === "model"
-              ? "model"
-              : "keyword",
+        matchMethod: i.matchMethod === "jan" ? "jan" : i.matchMethod === "model" ? "model" : "keyword",
         matchConfidence: i.matchConfidence,
       });
-      setSaved(
-        res.error ? `保存できませんでした：${res.error}` : "保存しました",
-      );
+      setSaved(res.error ? `保存できませんでした：${res.error}` : "保存しました");
     });
 
   return (
     <li className="grid gap-3 px-4 py-3 md:grid-cols-[2rem_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1.1fr)_auto] md:items-center">
       <div className="flex items-center gap-2 md:block">
-        <span
-          className="font-mono text-sm font-bold text-muted-foreground tabular-nums"
-          title="売れるペースの順位"
-        >
-          #{rank}
-        </span>
+        <span className="font-mono text-sm font-bold text-muted-foreground tabular-nums" title="売れるペースの順位">#{rank}</span>
       </div>
 
       <div className="flex min-w-0 gap-3">
         {i.imageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={i.imageUrl}
-            alt=""
-            className="size-14 shrink-0 rounded-md border object-cover"
-            referrerPolicy="no-referrer"
-          />
+          <img src={i.imageUrl} alt="" className="size-14 shrink-0 rounded-md border object-cover" referrerPolicy="no-referrer" />
         ) : (
           <div className="size-14 shrink-0 rounded-md border bg-muted" />
         )}
         <div className="min-w-0">
-          <a
-            href={i.url}
-            target="_blank"
-            rel="noreferrer"
-            className="line-clamp-2 text-sm hover:text-accent hover:underline"
-            title={i.title}
-          >
+          <a href={i.url} target="_blank" rel="noreferrer" className="line-clamp-2 text-sm hover:text-accent hover:underline" title={i.title}>
             {i.title}
           </a>
           <div className="mt-1 flex flex-wrap gap-1">
             <Badge>{GENRE_LABEL[i.genre] ?? i.genre}</Badge>
-            <Badge tone={i.condition === "new" ? "accent" : "warning"}>
-              {i.condition === "new" ? "新品" : "中古"}
-            </Badge>
+            <Badge tone={i.condition === "new" ? "accent" : "warning"}>{i.condition === "new" ? "新品" : "中古"}</Badge>
             {i.gtin && <Badge>JAN {i.gtin}</Badge>}
             {!i.gtin && i.mpn && <Badge>型番 {i.mpn}</Badge>}
           </div>
@@ -556,21 +415,15 @@ function BestsellerRow({
 
       <dl className="grid grid-cols-2 gap-2 text-xs">
         <div>
-          <dt className="text-[10px] text-muted-foreground">
-            eBay 価格（送料込）
-          </dt>
-          <dd className="font-mono font-medium tabular-nums">
-            {usd(i.priceUsd + i.shippingUsd)}
-          </dd>
+          <dt className="text-[10px] text-muted-foreground">eBay 価格（送料込）</dt>
+          <dd className="font-mono font-medium tabular-nums">{usd(i.priceUsd + i.shippingUsd)}</dd>
         </div>
         <div>
           <dt className="flex items-center gap-0.5 text-[10px] text-muted-foreground">
             <Flame className="size-3 text-negative" />
             売れるペース
           </dt>
-          <dd className="font-mono font-medium tabular-nums">
-            月 {fmtPace(i.perMonth)} 個
-          </dd>
+          <dd className="font-mono font-medium tabular-nums">月 {fmtPace(i.perMonth)} 個</dd>
           <dd className="text-[10px] text-muted-foreground">
             {i.listedDays}日で{i.soldQuantity}個
             {i.competitorCount !== null && `・出品 ${i.competitorCount}件`}
@@ -586,29 +439,15 @@ function BestsellerRow({
               e.preventDefault();
               const pj = Number(price);
               if (!(pj > 0)) return;
-              onManual({
-                priceJpy: pj,
-                shippingJpy: Math.max(0, Number(ship) || 0),
-              });
+              onManual({ priceJpy: pj, shippingJpy: Math.max(0, Number(ship) || 0) });
               setEditing(false);
             }}
           >
             <Field label="仕入れ値（円）">
-              <Input
-                type="number"
-                value={price}
-                onChange={(e) => setPrice(e.target.value)}
-                className="h-8 w-24"
-                autoFocus
-              />
+              <Input type="number" value={price} onChange={(e) => setPrice(e.target.value)} className="h-8 w-24" autoFocus />
             </Field>
             <Field label="国内送料">
-              <Input
-                type="number"
-                value={ship}
-                onChange={(e) => setShip(e.target.value)}
-                className="h-8 w-20"
-              />
+              <Input type="number" value={ship} onChange={(e) => setShip(e.target.value)} className="h-8 w-20" />
             </Field>
             <Button type="submit" size="sm">
               計算
@@ -619,32 +458,17 @@ function BestsellerRow({
             {s ? (
               <>
                 <span className="text-[10px] text-muted-foreground">
-                  {manual
-                    ? "仕入れ値（手入力）"
-                    : `${s.platform === "rakuten" ? "楽天" : "Yahoo!"}・${METHOD_LABEL[i.matchMethod]}`}
+                  {manual ? "仕入れ値（手入力）" : `${s.platform === "rakuten" ? "楽天" : "Yahoo!"}・${METHOD_LABEL[i.matchMethod]}`}
                 </span>
                 <span className="font-mono tabular-nums">
                   {yen(s.priceJpy + s.shippingJpy)}
-                  <span
-                    className={cn(
-                      "ml-1 text-[10px]",
-                      s.shippingEstimated
-                        ? "text-warning"
-                        : "text-muted-foreground",
-                    )}
-                  >
+                  <span className={cn("ml-1 text-[10px]", s.shippingEstimated ? "text-warning" : "text-muted-foreground")}>
                     送料 {yen(s.shippingJpy)}
                     {s.shippingEstimated && "（概算）"}
                   </span>
                 </span>
                 {!manual && s.url && (
-                  <a
-                    href={s.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-0.5 truncate text-accent hover:underline"
-                    title={s.title}
-                  >
+                  <a href={s.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 truncate text-accent hover:underline" title={s.title}>
                     <ExternalLink className="size-3 shrink-0" />
                     <span className="truncate">{s.shop ?? s.title}</span>
                   </a>
@@ -655,16 +479,10 @@ function BestsellerRow({
               <>
                 <span className="inline-flex items-center gap-1 font-medium text-negative">
                   <ShieldX className="size-3.5 shrink-0" />
-                  {i.ai?.verdict === "different"
-                    ? "AI 2人のチェックで別の商品"
-                    : "AI 2人で同じ商品と確認できず"}
+                  {i.ai?.verdict === "different" ? "AI のチェックで別の商品" : "AI で同じ商品と確認できず"}
                 </span>
                 <span className="text-[10px] text-muted-foreground">
-                  国内の候補{" "}
-                  {yen(
-                    i.rejectedSource.priceJpy + i.rejectedSource.shippingJpy,
-                  )}{" "}
-                  は仕入れ先にしていません
+                  国内の候補 {yen(i.rejectedSource.priceJpy + i.rejectedSource.shippingJpy)} は仕入れ先にしていません
                 </span>
                 {i.rejectedSource.url && (
                   <a
@@ -679,35 +497,22 @@ function BestsellerRow({
                   </a>
                 )}
                 {i.ai?.reason && (
-                  <span
-                    className="line-clamp-3 text-[10px] text-muted-foreground"
-                    title={i.ai.reason}
-                  >
+                  <span className="line-clamp-3 text-[10px] text-muted-foreground" title={i.ai.reason}>
                     {i.ai.reason}
                   </span>
                 )}
               </>
             ) : (
               <span className="text-muted-foreground">
-                {i.jpQuery
-                  ? `「${i.jpQuery}」で国内に見つかりませんでした`
-                  : "国内で探す語がありません（JAN・型番なし）"}
+                {i.jpQuery ? `「${i.jpQuery}」で国内に見つかりませんでした` : "国内で探す語がありません（JAN・型番なし）"}
               </span>
             )}
             <span className="mt-0.5 flex gap-2">
-              <button
-                type="button"
-                className="text-accent hover:underline"
-                onClick={() => setEditing(true)}
-              >
+              <button type="button" className="text-accent hover:underline" onClick={() => setEditing(true)}>
                 {s ? "仕入れ値を直す" : "仕入れ値を入れる"}
               </button>
               {manual && (
-                <button
-                  type="button"
-                  className="text-muted-foreground hover:underline"
-                  onClick={() => onManual(null)}
-                >
+                <button type="button" className="text-muted-foreground hover:underline" onClick={() => onManual(null)}>
                   元に戻す
                 </button>
               )}
@@ -721,64 +526,39 @@ function BestsellerRow({
         <span
           className={cn(
             "font-mono text-xs font-semibold tabular-nums",
-            p === null || !s
-              ? "text-muted-foreground"
-              : p >= 0
-                ? "text-positive"
-                : "text-negative",
+            p === null || !s ? "text-muted-foreground" : p >= 0 ? "text-positive" : "text-negative",
           )}
         >
           純利益 {s ? yen(p) : "—"}
         </span>
         {s && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={save}
-            disabled={saving || saved === "保存しました"}
-          >
-            {saving ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : saved === "保存しました" ? (
-              <Check className="size-3.5" />
-            ) : (
-              <Save className="size-3.5" />
-            )}
+          <Button size="sm" variant="outline" onClick={save} disabled={saving || saved === "保存しました"}>
+            {saving ? <Loader2 className="size-3.5 animate-spin" /> : saved === "保存しました" ? <Check className="size-3.5" /> : <Save className="size-3.5" />}
             {saved === "保存しました" ? "保存済み" : "保存"}
           </Button>
         )}
-        {saved && saved !== "保存しました" && (
-          <span className="text-[10px] text-negative">{saved}</span>
-        )}
+        {saved && saved !== "保存しました" && <span className="text-[10px] text-negative">{saved}</span>}
       </div>
     </li>
   );
 }
 
-/** 仕入れ先が見つかった商品の、AI 2人のチェック結果 */
+/** 仕入れ先が見つかった商品の、AI のチェック結果 */
 function AiNote({ item }: { item: BestsellerItem }) {
   const ai = item.ai;
-  if (!ai)
+  if (!ai) return <span className="text-[10px] text-muted-foreground">AI 未確認（ルールの一致だけ）</span>;
+  if (ai.verdict === "same") {
+    const label =
+      ai.checks === 0 ? "JAN が完全に一致（AI なし）" : ai.checks === 1 ? "AI（調査員）が同じ商品と確認" : "AI 2人とも同じ商品と確認";
     return (
-      <span className="text-[10px] text-muted-foreground">
-        AI 未確認（ルールの一致だけ）
-      </span>
-    );
-  if (ai.verdict === "same")
-    return (
-      <span
-        className="inline-flex items-center gap-0.5 text-[10px] text-positive"
-        title={ai.reason}
-      >
+      <span className="inline-flex items-center gap-0.5 text-[10px] text-positive" title={ai.reason}>
         <ShieldCheck className="size-3 shrink-0" />
-        AI 2人とも同じ商品と確認
+        {label}
       </span>
     );
+  }
   return (
-    <span
-      className="inline-flex items-center gap-0.5 text-[10px] text-warning"
-      title={ai.reason}
-    >
+    <span className="inline-flex items-center gap-0.5 text-[10px] text-warning" title={ai.reason}>
       <TriangleAlert className="size-3 shrink-0" />
       AI で確認できませんでした（{ai.reason}）
     </span>
