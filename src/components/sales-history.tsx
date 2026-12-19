@@ -8,6 +8,8 @@ import { Sheet } from "@/components/ui/sheet";
 import type { SalesHistory } from "@/lib/sales-history";
 import { dateWithAgo, productResearchUrl, salesPace, soldSearchUrl, summarizeSales } from "@/lib/sales-history";
 import { cn, usd, yen } from "@/lib/utils";
+import { BuyScoreDetail, SoldDataForm } from "@/components/buy-score";
+import type { BuyScore, SoldData } from "@/lib/buy-score";
 
 type Props = {
   /** 国内の商品名（パネルの見出し） */
@@ -21,6 +23,10 @@ type Props = {
   /** いま利益計算に使っている eBay 価格（送料込み USD） */
   basisUsd: number | null;
   className?: string;
+  /** 仕入れ判断に使っている売れた実績と、その結果 */
+  sold?: SoldData | null;
+  onSold?: (d: SoldData | null) => void;
+  score?: BuyScore | null;
 };
 
 /** 「過去の販売実績」ボタン。押すと右からパネルが開き、eBay で売れた実績を表示する */
@@ -35,7 +41,23 @@ export function SalesHistoryButton(props: Props) {
       setError(null);
       const res = await getSalesHistory({ query: props.query, itemIds: props.itemIds, condition: props.condition });
       if ("error" in res) setError(res.error);
-      else setData(res);
+      else {
+        setData(res);
+        // eBay の承認が出ていれば、手入力がないときは直近90日の実績で自動的に判断する
+        const ins = res.insights;
+        if (ins.status === "ok" && props.onSold && props.sold?.source !== "manual") {
+          const s = summarizeSales(ins.sales);
+          props.onSold({
+            periodDays: 90,
+            soldCount: ins.total > ins.sales.length ? Math.max(s.sold, ins.total) : s.sold,
+            avgPriceUsd: s.median,
+            avgShippingUsd: null,
+            condition: props.condition,
+            activeCount: null,
+            source: "api",
+          });
+        }
+      }
     });
 
   return (
@@ -57,6 +79,34 @@ export function SalesHistoryButton(props: Props) {
             eBay で探した語 <Badge>{props.query}</Badge>
             {props.basisUsd !== null && <span>／いまの計算に使っている価格 {usd(props.basisUsd)}（出品中・送料込み）</span>}
           </div>
+
+          {props.score && (
+            <section className="rounded-lg border p-4">
+              <BuyScoreDetail s={props.score} />
+            </section>
+          )}
+
+          {props.onSold && (
+            <section className="flex flex-col gap-3 rounded-lg border border-accent/40 bg-accent/5 p-4">
+              <div>
+                <h3 className="text-sm font-semibold">Product Research の数字を入れて判断する</h3>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  下のリンクから Product Research を開き、状態フィルターで New（中古なら Used）を選んで「販売済み」タブの数字を入れてください。
+                  平均販売価格が今の出品価格より安いときは、平均価格で売れた場合の純利益で判断します。
+                </p>
+              </div>
+              <SoldDataForm
+                key={props.sold?.source === "manual" ? "manual" : "empty"}
+                initial={props.sold ?? null}
+                defaultCondition={props.condition}
+                onSubmit={(d) => props.onSold!(d)}
+                onClear={() => props.onSold!(null)}
+              />
+              {props.sold?.source === "api" && (
+                <p className="text-[11px] text-muted-foreground">いまは eBay の API で取れた直近90日の実績で判断しています。</p>
+              )}
+            </section>
+          )}
 
           {pending && (
             <div className="flex items-center gap-2 text-muted-foreground">
